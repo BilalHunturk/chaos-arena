@@ -189,3 +189,54 @@ func test_blade_is_fastest():
 	var b := CharacterDefs.get_def(&"blade")
 	assert_true(b.run_speed > c.run_speed and b.run_speed > e.run_speed)
 	assert_eq(e.hp, 85)
+
+
+func test_carrier_gets_no_landing_refill():
+	# Bayrak taşıyıcı: hava dash'inden sonra yere inince yenilenme yok, tam bekleme geçmeli.
+	var m := _map()
+	var f := _fighter()
+	f.carrying = 1
+	_step(f, m, _in(Vector2.ZERO, true))
+	_run(f, m, _in(), 0.3)  # zıplamanın tepesine yakın
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_true(not f.on_floor, "havada dash")
+	var elapsed := 0.0
+	while not f.on_floor and elapsed < 2.0:
+		_step(f, m, _in())
+		elapsed += DT
+	assert_true(f.on_floor, "indi")
+	assert_true(f.since_dash >= Tuning.DASH_LAND_REFILL_MIN, "iniş yenilenme eşiğinden sonra")
+	_step(f, m, _in())
+	assert_true(not f.dash_ready, "taşıyıcıda iniş yenilemesi yok")
+	var full := Tuning.DASH_COOLDOWN * Tuning.CARRIER_DASH_CD_MULT
+	_run(f, m, _in(), full - f.since_dash - 0.1)
+	assert_true(not f.dash_ready, "tam bekleme dolmadan hazır değil")
+	_run(f, m, _in(), 0.2)
+	assert_true(f.dash_ready, "tam bekleme sonunda hazır")
+
+
+func test_jump_pressed_during_dash_fires_after_dash():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in(Vector2.ZERO, false, true))
+	_step(f, m, _in(Vector2.ZERO, true))
+	var jumped := false
+	for i in ticks(0.4):
+		_step(f, m, _in())
+		if f.vel.y < 0.0:
+			jumped = true
+	assert_true(jumped, "dash sırasındaki zıplama tamponlandı")
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS - 1)
+
+
+func test_jump_buffer_expires_during_long_pull():
+	var m := _map()
+	var f := _fighter()
+	f.pull_vel = Vector2(1100, 0)
+	f.pull_timer = 0.4
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2.ZERO, true))
+	for i in ticks(0.8):
+		_step(f, m, _in())
+		assert_true(f.vel.y >= 0.0, "süresi dolan tampon zıplatmaz")
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS)

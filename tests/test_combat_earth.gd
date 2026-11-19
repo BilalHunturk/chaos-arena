@@ -90,3 +90,17 @@ func test_enemy_inside_new_wall_can_walk_out():
 	assert_true(not rect.intersects(e.rect()), "duvardan çıktı")
 	run(0.5, {3: press(false, false, Vector2.ZERO, Vector2(-1, 0))})
 	assert_true(e.pos.x - Tuning.FIGHTER_SIZE.x / 2 >= rect.end.x - 0.5, "geri giremedi")
+
+
+func test_rock_in_flight_survives_owner_character_switch():
+	# Uçuştaki taş, sahibi karakter değiştirse de kendi hasarını taşır (sahibin güncel def'i okunmaz).
+	make_world()
+	put(1, 0, &"earth", 300)
+	var e := put(3, 1, &"chain", 600)
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.05)
+	w.fighters.erase(1)
+	put(1, 0, &"chain", 100)
+	run(0.5)
+	assert_eq(e.hp, 100 - CharacterDefs.get_def(&"earth").rock_damage, "taş kendi hasarını verdi")
+	assert_eq(w.projectiles.size(), 0)

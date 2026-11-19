@@ -17,6 +17,7 @@ var alive := false
 var respawn_timer := 0.0
 var on_floor := false
 var jumps_left := Tuning.MAX_JUMPS
+var jump_buffer := 0.0  ## serbest harekete dönünce uygulanacak bekleyen zıplama
 
 var dash_ready := true
 var dash_cd := 0.0
@@ -59,6 +60,7 @@ func spawn_at(p: Vector2) -> void:
 	respawn_timer = 0.0
 	invuln = Tuning.SPAWN_INVULN
 	jumps_left = Tuning.MAX_JUMPS
+	jump_buffer = 0.0
 	dash_ready = true
 	dash_cd = 0.0
 	dash_timer = 0.0
@@ -95,12 +97,14 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		return
 	invuln = maxf(invuln - dt, 0.0)
 	since_dash += dt
+	jump_buffer = maxf(jump_buffer - dt, 0.0)
 	if not dash_ready:
 		dash_cd = maxf(dash_cd - dt, 0.0)
 		if dash_cd <= 0.0:
 			dash_ready = true
 			dash_used_in_air = false
-	if not dash_ready and dash_used_in_air and on_floor and since_dash >= Tuning.DASH_LAND_REFILL_MIN:
+	# Bayrak taşıyıcıda iniş yenilemesi yok (hop-dash cezayı kaldırmasın).
+	if carrying < 0 and not dash_ready and dash_used_in_air and on_floor and since_dash >= Tuning.DASH_LAND_REFILL_MIN:
 		dash_ready = true
 		dash_cd = 0.0
 		dash_used_in_air = false
@@ -118,8 +122,12 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		vel = pull_vel  # kanca çekişi: girdi yok sayılır
 		dash_timer = 0.0
 		lunge_timer = 0.0
+		if input.jump:
+			jump_buffer = Tuning.JUMP_BUFFER_TIME
 	elif lunge_timer > 0.0:
 		dash_timer = 0.0
+		if input.jump:
+			jump_buffer = Tuning.JUMP_BUFFER_TIME
 	elif input.dash and dash_ready and dash_timer <= 0.0:
 		_start_dash(input.move)
 
@@ -131,6 +139,8 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		if lunge_timer <= 0.0:
 			vel *= Tuning.DASH_END_SPEED_MULT
 	elif dash_timer > 0.0:
+		if input.jump:
+			jump_buffer = Tuning.JUMP_BUFFER_TIME
 		vel = dash_dir * Tuning.DASH_SPEED
 		dash_timer -= dt
 		if dash_timer <= 0.0:
@@ -141,9 +151,10 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		if absf(input.move.x) <= DEADZONE:
 			target = 0.0
 		vel.x = move_toward(vel.x, target, accel * dt)
-		if input.jump and jumps_left > 0:
+		if (input.jump or jump_buffer > 0.0) and jumps_left > 0:
 			vel.y = -Tuning.JUMP_VELOCITY
 			jumps_left -= 1
+			jump_buffer = 0.0
 		vel.y = minf(vel.y + Tuning.GRAVITY * dt, Tuning.MAX_FALL)
 
 	var r := GridPhysics.move_box(map, pos, Tuning.FIGHTER_SIZE, vel, dt, blockers)

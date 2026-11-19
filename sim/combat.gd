@@ -1,7 +1,8 @@
 class_name Combat
 extends RefCounted
 ## Saldırılar ve özel yetenekler. Sayılar CharacterDefs / Tuning'den gelir.
-## Mermi: {id, kind, owner_id, team, pos, vel, radius, traveled, max_range}
+## Mermi: {id, kind, owner_id, team, pos, vel, radius, traveled, max_range, damage, ...}
+## Mermi, vuruş anında sahibin güncel def'ini OKUMAZ; gereken sayılar doğarken içine kopyalanır.
 ## Duvar: {id, team, rect, life, ignore_ids}
 
 
@@ -94,12 +95,27 @@ static func _enemy_wall_rects(world: World, team: int) -> Array[Rect2]:
 	return out
 
 
-static func _spawn_projectile(world: World, f: Fighter, kind: String, dir: Vector2, speed: float, radius: float, max_range: float) -> void:
-	world.projectiles.append({
+static func _spawn_projectile(world: World, f: Fighter, kind: String, dir: Vector2, speed: float, radius: float, max_range: float, extra := {}) -> void:
+	var p := {
 		"id": world.new_entity_id(), "kind": kind, "owner_id": f.id, "team": f.team,
 		"pos": f.center(), "vel": dir * speed, "radius": radius,
 		"traveled": 0.0, "max_range": max_range,
-	})
+	}
+	p.merge(extra)
+	world.projectiles.append(p)
+
+
+## a'dan b'ye çizgi katı karoya ya da (a'nın takımına karşı) toprak duvarına değiyor mu?
+static func _line_blocked(world: World, a: Vector2, b: Vector2, enemy_walls: Array[Rect2]) -> bool:
+	var steps := maxi(1, ceili(a.distance_to(b) / Tuning.PROJECTILE_SUBSTEP))
+	for i in range(steps + 1):
+		var p := a.lerp(b, float(i) / steps)
+		if world.map.is_solid_at(p):
+			return true
+		for r in enemy_walls:
+			if r.has_point(p):
+				return true
+	return false
 
 
 # --- Zincirci ----------------------------------------------------------
@@ -107,41 +123,45 @@ static func _spawn_projectile(world: World, f: Fighter, kind: String, dir: Vecto
 static func _chain_swing(world: World, f: Fighter, aim: Vector2) -> void:
 	f.attack_cd = f.def.swing_cd
 	var half := deg_to_rad(f.def.swing_arc_deg) * 0.5
+	var walls := _enemy_wall_rects(world, f.team)
 	for e in _enemies(world, f):
-		if _in_arc(f.center(), e.center(), aim, f.def.swing_range, half):
+		if _in_arc(f.center(), e.center(), aim, f.def.swing_range, half) and not _line_blocked(world, f.center(), e.center(), walls):
 			world.apply_damage(e, f.def.swing_damage, f, aim)
 	_attack_event(world, f, "swing", aim)
 
 
 static func _hook(world: World, f: Fighter, aim: Vector2) -> void:
 	f.special_cd = f.def.hook_cd
-	_spawn_projectile(world, f, "hook", aim, f.def.hook_speed, f.def.hook_radius, f.def.hook_range)
+	_spawn_projectile(world, f, "hook", aim, f.def.hook_speed, f.def.hook_radius, f.def.hook_range, {
+		"damage": f.def.hook_damage, "pull_speed": f.def.hook_pull_speed,
+		"stop_gap": f.def.hook_stop_gap, "max_pull_time": f.def.hook_max_pull_time,
+	})
 	_attack_event(world, f, "hook", aim)
 
 
 ## Kancanın rakibe değmesi: rakip sahibe çekilir.
-static func _hook_pull_enemy(owner_f: Fighter, e: Fighter) -> void:
+static func _hook_pull_enemy(p: Dictionary, owner_f: Fighter, e: Fighter) -> void:
 	var d := owner_f.center() - e.center()
-	var speed: float = owner_f.def.hook_pull_speed
+	var speed: float = p.pull_speed
 	e.pull_vel = d.normalized() * speed
-	e.pull_timer = clampf((d.length() - owner_f.def.hook_stop_gap) / speed, 0.0, owner_f.def.hook_max_pull_time)
+	e.pull_timer = clampf((d.length() - p.stop_gap) / speed, 0.0, p.max_pull_time)
 
 
 ## Kancanın duvara değmesi: sahip o noktaya çekilir (duvarda move_box durdurur).
-static func _hook_pull_owner(owner_f: Fighter, point: Vector2) -> void:
+static func _hook_pull_owner(p: Dictionary, owner_f: Fighter, point: Vector2) -> void:
 	var d := point - owner_f.center()
-	var speed: float = owner_f.def.hook_pull_speed
+	var speed: float = p.pull_speed
 	if d.length() < 0.001:
 		return
 	owner_f.pull_vel = d.normalized() * speed
-	owner_f.pull_timer = minf(d.length() / speed, owner_f.def.hook_max_pull_time)
+	owner_f.pull_timer = minf(d.length() / speed, p.max_pull_time)
 
 
 # --- Toprakçı ----------------------------------------------------------
 
 static func _rock(world: World, f: Fighter, aim: Vector2) -> void:
 	f.attack_cd = f.def.rock_cd
-	_spawn_projectile(world, f, "rock", aim, f.def.rock_speed, f.def.rock_radius, f.def.rock_range)
+	_spawn_projectile(world, f, "rock", aim, f.def.rock_speed, f.def.rock_radius, f.def.rock_range, {"damage": f.def.rock_damage})
 	_attack_event(world, f, "rock", aim)
 
 
@@ -178,8 +198,9 @@ static func _blade_combo(world: World, f: Fighter, aim: Vector2) -> void:
 	var damages: Array = f.def.combo_damage
 	var reach: float = f.def.combo_range + Tuning.FIGHTER_SIZE.x * 0.5
 	var half := deg_to_rad(f.def.combo_arc_deg) * 0.5
+	var walls := _enemy_wall_rects(world, f.team)
 	for e in _enemies(world, f):
-		if _in_arc(f.center(), e.center(), aim, reach, half):
+		if _in_arc(f.center(), e.center(), aim, reach, half) and not _line_blocked(world, f.center(), e.center(), walls):
 			world.apply_damage(e, damages[f.combo_step], f, aim)
 	f.combo_step = (f.combo_step + 1) % damages.size()
 	f.combo_timer = f.def.combo_window
@@ -247,12 +268,12 @@ static func _blocked(world: World, box: Rect2, enemy_walls: Array[Rect2]) -> boo
 static func _hook_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: Rect2, enemy_walls: Array[Rect2]) -> bool:
 	for e in _enemies(world, owner_f):
 		if e.can_be_hit() and e.rect().intersects(box):
-			world.apply_damage(e, owner_f.def.hook_damage, owner_f, Vector2.ZERO)
+			world.apply_damage(e, p.damage, owner_f, Vector2.ZERO)
 			if e.alive:
-				_hook_pull_enemy(owner_f, e)
+				_hook_pull_enemy(p, owner_f, e)
 			return true
 	if _blocked(world, box, enemy_walls):
-		_hook_pull_owner(owner_f, p.pos)
+		_hook_pull_owner(p, owner_f, p.pos)
 		return true
 	return false
 
@@ -260,6 +281,6 @@ static func _hook_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: R
 static func _rock_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: Rect2, enemy_walls: Array[Rect2]) -> bool:
 	for e in _enemies(world, owner_f):
 		if e.can_be_hit() and e.rect().intersects(box):
-			world.apply_damage(e, owner_f.def.rock_damage, owner_f, p.vel.normalized())
+			world.apply_damage(e, p.damage, owner_f, p.vel.normalized())
 			return true
 	return _blocked(world, box, enemy_walls)

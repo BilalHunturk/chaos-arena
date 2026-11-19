@@ -89,3 +89,35 @@ func test_hook_pull_stops_at_wall():
 		w.step({})
 		assert_true(not w.map.rect_hits_solid(e.rect()), "duvara gömülmedi")
 	assert_near(e.pos.x + Tuning.FIGHTER_SIZE.x / 2, WALL_LEFT, 1.0)
+
+
+func test_hook_in_flight_survives_owner_character_switch():
+	# Uçuştaki kanca, sahibi karakter değiştirse de kendi hasar/çekiş sayılarını taşır.
+	make_world()
+	put(1, 0, &"chain", 300)
+	var e := put(3, 1, &"chain", 550)
+	w.step({1: press(false, true, Vector2.RIGHT)})
+	run(0.05)
+	w.fighters.erase(1)
+	put(1, 0, &"earth", 300)
+	run(0.45)
+	assert_eq(e.hp, 100 - CharacterDefs.get_def(&"chain").hook_damage, "kanca kendi hasarını verdi")
+	assert_true(e.pos.x < 480, "rakip çekildi (x %f)" % e.pos.x)
+
+
+func test_swing_blocked_by_enemy_earth_wall():
+	make_world()
+	put(1, 0, &"chain", 440)
+	var e := put(3, 1, &"earth", 520)
+	add_wall(1, Rect2(470, FLOOR_Y - 96, 32, 96))
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	assert_eq(e.hp, 85, "duvarın arkasındaki vurulmaz")
+
+
+func test_swing_blocked_by_solid_tile():
+	# Zincirci zeminde, rakip tek karo kalınlığındaki platformun üstünde.
+	make_world_with_platform(10, 18, 22)
+	put(1, 0, &"chain", 656)
+	var e := put(3, 1, &"chain", 656, 10 * 32)
+	w.step({1: press(true, false, Vector2.UP)})
+	assert_eq(e.hp, 100, "karonun öbür yanındaki vurulmaz")

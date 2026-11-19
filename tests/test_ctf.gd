@@ -170,15 +170,34 @@ func test_dropped_flag_falls_to_floor():
 	assert_true(not w.map.rect_hits_solid(box), "katı karonun içinde değil")
 
 
-func test_killed_on_capture_tick_does_not_score():
+## Taşıyıcı bu adımda kendi üssünün menziline girer; aynı adımda düşman onu öldürür.
+## Sıra: hareket -> saldırı/ölüm -> bayrak kapma. Ölü taşıyıcı sayı yapamaz.
+func _setup_capture_race(enemy_attacks: bool) -> void:
 	_setup()
 	_place(blue, red_base)
 	w.step({})
-	_place(blue, blue_base)
-	_kill(blue)
-	w.step({})
+	assert_eq(blue.carrying, 1, "bayrak alındı")
+	_place(blue, Vector2(blue_base.x + Tuning.FLAG_PICKUP_RADIUS + Tuning.FIGHTER_SIZE.x * 0.5 + 0.8, 416))
+	blue.vel.x = -300.0
+	blue.hp = 1
+	_place(red, Vector2(blue.pos.x + 40, 416))
+	var move := InputFrame.new()
+	move.move = Vector2(-1, 0)
+	var foe := InputFrame.new()
+	foe.attack = enemy_attacks
+	foe.aim = Vector2.LEFT
+	w.step({1: move, 2: foe})
+
+
+func test_killed_on_capture_tick_does_not_score():
+	_setup_capture_race(true)
 	assert_eq(w.ctf.score, [0, 0])
 	assert_eq(w.ctf.flags[1].state, FlagState.DROPPED)
+
+
+func test_capture_tick_control_scores_without_attack():
+	_setup_capture_race(false)
+	assert_eq(w.ctf.score, [1, 0])
 
 
 func test_three_captures_win():

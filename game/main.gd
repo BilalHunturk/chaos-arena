@@ -18,6 +18,7 @@ var player_char: StringName = &"chain"
 
 
 func _ready() -> void:
+	Engine.physics_ticks_per_second = Tuning.TICK_RATE  # sim adımı ile fizik tiki aynı kalsın
 	KeyboardInput.ensure_actions()
 	RenderingServer.set_default_clear_color(Color("#12151c"))
 	camera = Camera2D.new()

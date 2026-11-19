@@ -38,6 +38,29 @@ func put(id: int, team: int, char_id: StringName, x: float, y := float(FLOOR_Y))
 	return f
 
 
+## Doğrudan bir toprak duvarı ekler (team: duvarın sahibi takım).
+func add_wall(team: int, rect: Rect2) -> void:
+	w.walls.append({"id": w.new_entity_id(), "team": team, "rect": rect, "life": 4.0, "ignore_ids": []})
+
+
+## Zemin + isteğe bağlı tek karo kalınlığında platform (satır, sütun aralığı).
+func make_world_with_platform(row: int, col_from: int, col_to: int) -> World:
+	var rows: Array[String] = []
+	for y in 14:
+		var line := ""
+		for x in 40:
+			var c := "."
+			if y == 0 or y == 13 or x == 0 or x == 39:
+				c = "#"
+			elif y == row and x >= col_from and x <= col_to:
+				c = "#"
+			line += c
+		rows.append(line)
+	w = World.new(MapData.from_text("
+".join(rows)))
+	return w
+
+
 func press(attack := false, special := false, aim := Vector2.ZERO, move := Vector2.ZERO, dash := false) -> InputFrame:
 	var i := InputFrame.new()
 	i.attack = attack

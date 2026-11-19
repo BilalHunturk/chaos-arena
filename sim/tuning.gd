@@ -13,6 +13,7 @@ const GRAVITY := 2200.0
 const MAX_FALL := 1100.0
 const JUMP_VELOCITY := 760.0
 const MAX_JUMPS := 2
+const JUMP_BUFFER_TIME := 0.15  ## dash/atılma/kanca çekişi sırasında basılan zıplama bu süre boyunca hatırlanır
 const GROUND_ACCEL := 5000.0
 const AIR_ACCEL := 3000.0
 

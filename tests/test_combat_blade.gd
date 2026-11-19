@@ -79,3 +79,12 @@ func test_lunge_stops_at_wall():
 	run(0.4)
 	assert_true(a.pos.x + Tuning.FIGHTER_SIZE.x / 2 <= WALL_LEFT + 0.5)
 	assert_true(not w.map.rect_hits_solid(a.rect()))
+
+
+func test_combo_blocked_by_enemy_earth_wall():
+	make_world()
+	put(1, 0, &"blade", 400)
+	var e := put(3, 1, &"earth", 470)
+	add_wall(1, Rect2(425, FLOOR_Y - 96, 32, 96))
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	assert_eq(e.hp, 85, "duvarın arkasındaki vurulmaz")
