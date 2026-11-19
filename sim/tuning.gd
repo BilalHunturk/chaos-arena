@@ -1,0 +1,44 @@
+class_name Tuning
+extends RefCounted
+## Oyunun genel sayıları. Karakter başına sayılar CharacterDefs'te.
+## Süreler saniye, mesafeler piksel, hızlar piksel/saniye.
+
+# Simülasyon
+const TICK_RATE := 60
+const TILE := 32
+const FIGHTER_SIZE := Vector2(24, 40)
+
+# Hareket
+const GRAVITY := 2200.0
+const MAX_FALL := 1100.0
+const JUMP_VELOCITY := 760.0
+const MAX_JUMPS := 2
+const GROUND_ACCEL := 5000.0
+const AIR_ACCEL := 3000.0
+
+# Dash
+const DASH_SPEED := 1400.0
+const DASH_TIME := 0.14
+const DASH_END_SPEED_MULT := 0.35
+const DASH_COOLDOWN := 1.5
+const DASH_IFRAMES := 0.15
+const DASH_LAND_REFILL_MIN := 0.4
+
+# Bayrak taşıyıcı
+const CARRIER_SPEED_MULT := 0.9
+const CARRIER_DASH_CD_MULT := 1.5
+
+# Savaş
+const RESPAWN_TIME := 3.0
+const SPAWN_INVULN := 1.0
+const KNOCKBACK := 250.0
+
+# Bayrak kapma
+const FLAG_PICKUP_RADIUS := 28.0
+const FLAG_RETURN_TIME := 8.0
+const CAPTURES_TO_WIN := 3
+const MATCH_TIME := 300.0
+const OVERTIME_TIME := 60.0
+
+# Çizim
+const RENDER_SNAP_DISTANCE := 200.0
