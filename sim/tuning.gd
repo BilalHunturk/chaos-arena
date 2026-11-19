@@ -39,6 +39,7 @@ const FLAG_RETURN_TIME := 8.0
 const CAPTURES_TO_WIN := 3
 const MATCH_TIME := 300.0
 const OVERTIME_TIME := 60.0
+const FLAG_SIZE := Vector2(12, 12)  ## düşen bayrağın çarpışma kutusu (alt-orta noktalı)
 
 # Mermi / saldırı
 const PROJECTILE_SUBSTEP := 8.0  ## mermi alt adım uzunluğu (ince karoları atlamasın)

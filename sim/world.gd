@@ -11,12 +11,14 @@ var fighters := {}  ## id -> Fighter
 var projectiles: Array = []
 var walls: Array = []
 var events: Array[Dictionary] = []
+var ctf: CtfRules
 var next_entity_id := 1
 var _spawn_counter := [0, 0]
 
 
 func _init(p_map: MapData) -> void:
 	map = p_map
+	ctf = CtfRules.new(p_map)
 
 
 func new_entity_id() -> int:
@@ -33,6 +35,8 @@ func add_fighter(id: int, team: int, char_id: StringName) -> Fighter:
 
 func step(inputs: Dictionary) -> void:
 	events.clear()
+	if ctf.winner != -1:
+		return  # maç bitti: dünya donar
 	var dt := 1.0 / Tuning.TICK_RATE
 	var ids := fighters.keys()
 	ids.sort()
@@ -67,6 +71,9 @@ func step(inputs: Dictionary) -> void:
 			f.spawn_at(_next_spawn(f.team))
 			events.append({"type": "respawn", "target": f.id})
 
+	# 5) bayrak kapma, süre, kazanan
+	ctf.step(self, dt)
+
 	tick += 1
 
 
@@ -84,6 +91,7 @@ func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2) -
 		target.alive = false
 		target.respawn_timer = Tuning.RESPAWN_TIME
 		target.vel = Vector2.ZERO
+		ctf.on_fighter_died(self, target)
 		events.append({"type": "death", "target": target.id, "source": src_id})
 
 
