@@ -1,0 +1,154 @@
+class_name Fighter
+extends RefCounted
+## Bir dövüşçünün durumu ve hareketi. pos kutunun alt-ortası.
+
+const DEADZONE := 0.2
+
+var id: int
+var team: int
+var char_id: StringName
+var def: Dictionary
+
+var pos := Vector2.ZERO
+var vel := Vector2.ZERO
+var facing := 1
+var hp := 0
+var alive := false
+var respawn_timer := 0.0
+var on_floor := false
+var jumps_left := Tuning.MAX_JUMPS
+
+var dash_ready := true
+var dash_cd := 0.0
+var dash_timer := 0.0
+var dash_dir := Vector2.RIGHT
+var since_dash := 999.0
+var dash_used_in_air := false
+var just_dashed := false  ## bu adımda dash başladı (olay üretmek için)
+var invuln := 0.0
+
+var carrying := -1  ## taşınan bayrağın takımı, yoksa -1
+
+var attack_cd := 0.0
+var special_cd := 0.0
+var combo_step := 0
+var combo_timer := 0.0
+
+var pull_vel := Vector2.ZERO
+var pull_timer := 0.0
+
+
+func _init(p_id: int, p_team: int, p_char_id: StringName) -> void:
+	id = p_id
+	team = p_team
+	char_id = p_char_id
+	def = CharacterDefs.get_def(p_char_id)
+	hp = def.hp
+
+
+func spawn_at(p: Vector2) -> void:
+	pos = p
+	vel = Vector2.ZERO
+	hp = def.hp
+	alive = true
+	respawn_timer = 0.0
+	invuln = Tuning.SPAWN_INVULN
+	jumps_left = Tuning.MAX_JUMPS
+	dash_ready = true
+	dash_cd = 0.0
+	dash_timer = 0.0
+	dash_used_in_air = false
+	pull_timer = 0.0
+	carrying = -1
+	combo_step = 0
+
+
+func rect() -> Rect2:
+	var s := Tuning.FIGHTER_SIZE
+	return Rect2(pos.x - s.x * 0.5, pos.y - s.y, s.x, s.y)
+
+
+func center() -> Vector2:
+	return pos - Vector2(0, Tuning.FIGHTER_SIZE.y * 0.5)
+
+
+func can_be_hit() -> bool:
+	return alive and invuln <= 0.0
+
+
+func run_speed() -> float:
+	var s: float = def.run_speed
+	return s * Tuning.CARRIER_SPEED_MULT if carrying >= 0 else s
+
+
+func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: float) -> void:
+	just_dashed = false
+	if not alive:
+		return
+	invuln = maxf(invuln - dt, 0.0)
+	since_dash += dt
+	if not dash_ready:
+		dash_cd = maxf(dash_cd - dt, 0.0)
+		if dash_cd <= 0.0:
+			dash_ready = true
+			dash_used_in_air = false
+	if not dash_ready and dash_used_in_air and on_floor and since_dash >= Tuning.DASH_LAND_REFILL_MIN:
+		dash_ready = true
+		dash_cd = 0.0
+		dash_used_in_air = false
+
+	if input.move.x > DEADZONE:
+		facing = 1
+	elif input.move.x < -DEADZONE:
+		facing = -1
+
+	var pulled := pull_timer > 0.0
+	if pulled:
+		pull_timer -= dt
+		vel = pull_vel  # kanca çekişi: girdi yok sayılır
+		dash_timer = 0.0
+	elif input.dash and dash_ready and dash_timer <= 0.0:
+		_start_dash(input.move)
+
+	if pulled:
+		pass
+	elif dash_timer > 0.0:
+		vel = dash_dir * Tuning.DASH_SPEED
+		dash_timer -= dt
+		if dash_timer <= 0.0:
+			vel *= Tuning.DASH_END_SPEED_MULT
+	else:
+		var accel := Tuning.GROUND_ACCEL if on_floor else Tuning.AIR_ACCEL
+		var target := clampf(input.move.x, -1.0, 1.0) * run_speed()
+		if absf(input.move.x) <= DEADZONE:
+			target = 0.0
+		vel.x = move_toward(vel.x, target, accel * dt)
+		if input.jump and jumps_left > 0:
+			vel.y = -Tuning.JUMP_VELOCITY
+			jumps_left -= 1
+		vel.y = minf(vel.y + Tuning.GRAVITY * dt, Tuning.MAX_FALL)
+
+	var r := GridPhysics.move_box(map, pos, Tuning.FIGHTER_SIZE, vel, dt, blockers)
+	pos = r.pos
+	vel = r.vel
+	var was_on_floor := on_floor
+	on_floor = r.on_floor
+	if on_floor:
+		jumps_left = Tuning.MAX_JUMPS
+	elif was_on_floor and jumps_left == Tuning.MAX_JUMPS:
+		jumps_left = Tuning.MAX_JUMPS - 1  # yürüyerek düştü: yalnızca hava zıplaması kalır
+
+
+func _start_dash(move: Vector2) -> void:
+	if move.length() < DEADZONE:
+		dash_dir = Vector2(facing, 0)
+	else:
+		var a := snappedf(move.angle(), PI / 4.0)
+		dash_dir = Vector2.from_angle(a)
+	dash_timer = Tuning.DASH_TIME
+	dash_ready = false
+	dash_cd = Tuning.DASH_COOLDOWN * (Tuning.CARRIER_DASH_CD_MULT if carrying >= 0 else 1.0)
+	since_dash = 0.0
+	dash_used_in_air = not on_floor
+	invuln = maxf(invuln, Tuning.DASH_IFRAMES)
+	just_dashed = true

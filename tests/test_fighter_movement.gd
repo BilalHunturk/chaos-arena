@@ -1,0 +1,191 @@
+extends TestCase
+
+const FLOOR_Y := 17 * 32   # 40x20 harita, 17. satırdan itibaren zemin
+const LEDGE_Y := 13 * 32   # x < 10 bölgesinde yüksek çıkıntı (ledge haritası)
+
+
+static func _map(with_ledge := false) -> MapData:
+	var rows: Array[String] = []
+	for y in 20:
+		var row := ""
+		for x in 40:
+			var solid := y == 0 or y >= 17 or x == 0 or x == 39
+			if with_ledge and x < 10 and y >= 13:
+				solid = true
+			row += "#" if solid else "."
+		rows.append(row)
+	return MapData.from_text("\n".join(rows))
+
+
+func _fighter(char_id := &"chain", at := Vector2(200, FLOOR_Y)) -> Fighter:
+	var f := Fighter.new(1, 0, char_id)
+	f.spawn_at(at)
+	f.invuln = 0.0
+	return f
+
+
+func _in(move := Vector2.ZERO, jump := false, dash := false) -> InputFrame:
+	var i := InputFrame.new()
+	i.move = move
+	i.jump = jump
+	i.dash = dash
+	return i
+
+
+func _run(f: Fighter, m: MapData, input: InputFrame, seconds: float) -> void:
+	for i in ticks(seconds):
+		f.step_movement(input, m, [], DT)
+
+
+func _step(f: Fighter, m: MapData, input: InputFrame) -> void:
+	f.step_movement(input, m, [], DT)
+
+
+func test_runs_to_speed():
+	var m := _map()
+	var f := _fighter()
+	_run(f, m, _in(Vector2(1, 0)), 1.0)
+	assert_near(f.vel.x, 330, 1.0)
+	assert_true(f.on_floor)
+
+
+func test_facing_follows_input():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in(Vector2(-1, 0)))
+	assert_eq(f.facing, -1)
+	_step(f, m, _in())
+	assert_eq(f.facing, -1, "girdi yokken yön korunur")
+
+
+func test_double_jump_then_no_more():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in())  # yere otur
+	_step(f, m, _in(Vector2.ZERO, true))
+	assert_true(f.vel.y < 0, "ilk zıplama")
+	_run(f, m, _in(), 0.15)
+	_step(f, m, _in(Vector2.ZERO, true))
+	assert_true(f.vel.y < -700, "ikinci zıplama hızı yeniler")
+	_run(f, m, _in(), 0.15)
+	var before := f.vel.y
+	_step(f, m, _in(Vector2.ZERO, true))
+	assert_true(f.vel.y > before, "üçüncü zıplama yok")
+
+
+func test_jumps_reset_on_landing():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2.ZERO, true))
+	_run(f, m, _in(), 2.0)
+	assert_true(f.on_floor)
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS)
+
+
+func test_walk_off_ledge_leaves_one_air_jump():
+	var m := _map(true)
+	var f := _fighter(&"chain", Vector2(280, LEDGE_Y))
+	_step(f, m, _in())
+	assert_true(f.on_floor)
+	_run(f, m, _in(Vector2(1, 0)), 0.3)
+	assert_true(not f.on_floor, "çıkıntıdan düştü")
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS - 1)
+
+
+func test_dash_direction_8way():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in(Vector2(0.7, -0.8), false, true))
+	assert_vec_near(f.dash_dir, Vector2(0.7071, -0.7071), 0.01)
+	var g := _fighter()
+	g.facing = -1
+	_step(g, m, _in(Vector2.ZERO, false, true))
+	assert_vec_near(g.dash_dir, Vector2(-1, 0), 0.01)
+
+
+func test_dash_moves_fast_and_ends():
+	var m := _map()
+	var f := _fighter()
+	var x0 := f.pos.x
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	_run(f, m, _in(Vector2(1, 0)), Tuning.DASH_TIME)
+	assert_near(f.pos.x - x0, Tuning.DASH_SPEED * Tuning.DASH_TIME, 30.0)
+	assert_true(f.dash_timer <= 0.0, "dash bitti")
+	assert_true(absf(f.vel.x) < Tuning.DASH_SPEED * 0.5, "dash sonrası hız düştü")
+
+
+func test_air_dash_and_iframes():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2.ZERO, true))
+	_run(f, m, _in(), 0.1)
+	assert_true(not f.on_floor)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_true(f.dash_timer > 0.0, "havada dash başladı")
+	assert_true(not f.can_be_hit(), "dash anında vurulamaz")
+	for i in ticks(Tuning.DASH_IFRAMES) + 1:
+		_step(f, m, _in())
+	assert_true(f.can_be_hit(), "dokunulmazlık bitti")
+
+
+func test_dash_cooldown():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	_run(f, m, _in(), 0.5)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_true(f.dash_timer <= 0.0, "0.5 sn'de tekrar dash yok")
+	_run(f, m, _in(), 1.1)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_true(f.dash_timer > 0.0, "1.6 sn sonra dash var")
+
+
+func test_air_dash_refills_on_landing():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2.ZERO, true))
+	_run(f, m, _in(), 0.1)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	_run(f, m, _in(), 0.7)
+	assert_true(f.on_floor, "indi")
+	assert_true(f.dash_ready, "inişte dash yenilendi (1.5 sn dolmadan)")
+
+
+func test_ground_dash_not_refilled_by_floor():
+	var m := _map()
+	var f := _fighter()
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	_run(f, m, _in(), 0.7)
+	assert_true(not f.dash_ready, "yerde dash, inişle yenilenmez")
+
+
+func test_carrier_slower():
+	var m := _map()
+	var f := _fighter()
+	f.carrying = 1
+	_run(f, m, _in(Vector2(1, 0)), 1.0)
+	assert_near(f.vel.x, 330 * Tuning.CARRIER_SPEED_MULT, 1.0)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_near(f.dash_cd, Tuning.DASH_COOLDOWN * Tuning.CARRIER_DASH_CD_MULT, 0.05)
+
+
+func test_pull_overrides_input():
+	var m := _map()
+	var f := _fighter()
+	f.pull_vel = Vector2(500, 0)
+	f.pull_timer = 0.2
+	_step(f, m, _in(Vector2(-1, 0)))
+	assert_near(f.vel.x, 500, 0.01)
+
+
+func test_blade_is_fastest():
+	var c := CharacterDefs.get_def(&"chain")
+	var e := CharacterDefs.get_def(&"earth")
+	var b := CharacterDefs.get_def(&"blade")
+	assert_true(b.run_speed > c.run_speed and b.run_speed > e.run_speed)
+	assert_eq(e.hp, 85)
