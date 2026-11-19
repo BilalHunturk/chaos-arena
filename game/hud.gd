@@ -57,7 +57,7 @@ func _draw_hud() -> void:
 	var me: Fighter = _world.fighters.get(_player_id)
 	if me != null:
 		var x := 24.0
-		var y := vp.y - 90.0
+		var y := 40.0  # sol üst köşe: oyuncuyu (zemin sırası) kapatmasın
 		_bar(Vector2(x, y), Vector2(260, 20), float(me.hp) / float(me.def.hp), Color("#4ade80"), "CAN %d" % me.hp)
 		var dash_max := Tuning.DASH_COOLDOWN * (Tuning.CARRIER_DASH_CD_MULT if me.carrying >= 0 else 1.0)
 		var dash_ratio := 1.0 if me.dash_ready else 1.0 - me.dash_cd / dash_max
