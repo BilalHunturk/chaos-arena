@@ -10,7 +10,7 @@ const DEFS := {
 		"hp": 100, "run_speed": 330.0,
 		"swing_damage": 14, "swing_range": 110.0, "swing_arc_deg": 100.0, "swing_cd": 0.45,
 		"hook_speed": 1500.0, "hook_range": 330.0, "hook_cd": 5.0, "hook_pull_speed": 1100.0,
-		"hook_damage": 5, "hook_max_pull_time": 0.4, "hook_stop_gap": 40.0,
+		"hook_damage": 5, "hook_max_pull_time": 0.4, "hook_stop_gap": 40.0, "hook_radius": 4.0,
 	},
 	&"earth": {  # Toprak büken — uzak menzil, bölge kontrolü
 		"name": "Toprakçı",

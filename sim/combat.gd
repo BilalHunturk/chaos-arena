@@ -115,7 +115,7 @@ static func _chain_swing(world: World, f: Fighter, aim: Vector2) -> void:
 
 static func _hook(world: World, f: Fighter, aim: Vector2) -> void:
 	f.special_cd = f.def.hook_cd
-	_spawn_projectile(world, f, "hook", aim, f.def.hook_speed, 4.0, f.def.hook_range)
+	_spawn_projectile(world, f, "hook", aim, f.def.hook_speed, f.def.hook_radius, f.def.hook_range)
 	_attack_event(world, f, "hook", aim)
 
 
