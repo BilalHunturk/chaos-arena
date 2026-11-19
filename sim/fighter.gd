@@ -37,6 +37,11 @@ var combo_timer := 0.0
 var pull_vel := Vector2.ZERO
 var pull_timer := 0.0
 
+var lunge_timer := 0.0
+var lunge_vel := Vector2.ZERO
+var lunging := false  ## atılma vuruşu sürüyor (Combat temizler)
+var lunge_hit := false
+
 
 func _init(p_id: int, p_team: int, p_char_id: StringName) -> void:
 	id = p_id
@@ -61,6 +66,9 @@ func spawn_at(p: Vector2) -> void:
 	pull_timer = 0.0
 	carrying = -1
 	combo_step = 0
+	combo_timer = 0.0
+	lunge_timer = 0.0
+	lunging = false
 
 
 func rect() -> Rect2:
@@ -103,15 +111,25 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		facing = -1
 
 	var pulled := pull_timer > 0.0
+	var pull_ended := false
 	if pulled:
 		pull_timer -= dt
+		pull_ended = pull_timer <= 0.0
 		vel = pull_vel  # kanca çekişi: girdi yok sayılır
+		dash_timer = 0.0
+		lunge_timer = 0.0
+	elif lunge_timer > 0.0:
 		dash_timer = 0.0
 	elif input.dash and dash_ready and dash_timer <= 0.0:
 		_start_dash(input.move)
 
 	if pulled:
 		pass
+	elif lunge_timer > 0.0:
+		vel = lunge_vel  # atılma vuruşu: yerçekimi yok
+		lunge_timer -= dt
+		if lunge_timer <= 0.0:
+			vel *= Tuning.DASH_END_SPEED_MULT
 	elif dash_timer > 0.0:
 		vel = dash_dir * Tuning.DASH_SPEED
 		dash_timer -= dt
@@ -131,6 +149,8 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 	var r := GridPhysics.move_box(map, pos, Tuning.FIGHTER_SIZE, vel, dt, blockers)
 	pos = r.pos
 	vel = r.vel
+	if pull_ended:
+		vel *= Tuning.DASH_END_SPEED_MULT  # çekiş bitince savrulma azalsın
 	var was_on_floor := on_floor
 	on_floor = r.on_floor
 	if on_floor:

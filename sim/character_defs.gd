@@ -10,18 +10,18 @@ const DEFS := {
 		"hp": 100, "run_speed": 330.0,
 		"swing_damage": 14, "swing_range": 110.0, "swing_arc_deg": 100.0, "swing_cd": 0.45,
 		"hook_speed": 1500.0, "hook_range": 330.0, "hook_cd": 5.0, "hook_pull_speed": 1100.0,
-		"hook_damage": 5, "hook_max_pull_time": 0.4,
+		"hook_damage": 5, "hook_max_pull_time": 0.4, "hook_stop_gap": 40.0,
 	},
 	&"earth": {  # Toprak büken — uzak menzil, bölge kontrolü
 		"name": "Toprakçı",
 		"hp": 85, "run_speed": 320.0,
-		"rock_damage": 16, "rock_speed": 900.0, "rock_radius": 10.0, "rock_cd": 0.5,
+		"rock_damage": 16, "rock_speed": 900.0, "rock_radius": 10.0, "rock_cd": 0.5, "rock_range": 1000.0,
 		"wall_size": Vector2(32, 96), "wall_life": 4.0, "wall_offset": 48.0, "wall_cd": 7.0,
 	},
 	&"blade": {  # Kılıç ustası — yakın, en hızlı, güçlü vuruşlar
 		"name": "Kılıççı",
 		"hp": 100, "run_speed": 380.0,
-		"combo_damage": [10, 10, 18], "combo_range": 60.0, "combo_hit_cd": 0.18, "combo_window": 0.5,
+		"combo_damage": [10, 10, 18], "combo_range": 60.0, "combo_hit_cd": 0.18, "combo_window": 0.5, "combo_arc_deg": 120.0,
 		"lunge_damage": 28, "lunge_distance": 220.0, "lunge_time": 0.15, "lunge_cd": 5.0,
 	},
 }

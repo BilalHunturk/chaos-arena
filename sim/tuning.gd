@@ -40,5 +40,9 @@ const CAPTURES_TO_WIN := 3
 const MATCH_TIME := 300.0
 const OVERTIME_TIME := 60.0
 
+# Mermi / saldırı
+const PROJECTILE_SUBSTEP := 8.0  ## mermi alt adım uzunluğu (ince karoları atlamasın)
+const LUNGE_HIT_MARGIN := 4.0  ## atılma vuruşunda kutu genişletme payı
+
 # Çizim
 const RENDER_SNAP_DISTANCE := 200.0

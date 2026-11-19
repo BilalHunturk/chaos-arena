@@ -47,6 +47,16 @@ func step(inputs: Dictionary) -> void:
 		if f.just_dashed:
 			events.append({"type": "dash", "target": f.id, "dir": f.dash_dir})
 
+	# 2) saldırı / yetenek
+	for id in ids:
+		var f: Fighter = fighters[id]
+		if not f.alive:
+			continue
+		Combat.handle_input(self, f, inputs.get(id, InputFrame.empty()), dt)
+
+	# 3) mermiler ve duvarlar
+	Combat.step_projectiles(self, dt)
+
 	# 4) ölüm / yeniden doğma
 	for id in ids:
 		var f: Fighter = fighters[id]
@@ -78,8 +88,11 @@ func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2) -
 
 
 ## Dövüşçüyü engelleyen ek dikdörtgenler (rakip takımın toprak duvarları).
-func blockers_for(_f: Fighter) -> Array[Rect2]:
+func blockers_for(f: Fighter) -> Array[Rect2]:
 	var out: Array[Rect2] = []
+	for wall in walls:
+		if wall.team != f.team and not wall.ignore_ids.has(f.id):
+			out.append(wall.rect)
 	return out
 
 
