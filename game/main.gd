@@ -80,4 +80,4 @@ func _process(delta: float) -> void:
 	view.alpha = alpha
 	view.advance(delta)
 	var feet := interp.pos_of("f%d" % PLAYER_ID, alpha)
-	camera.position = feet - Vector2(0, Tuning.FIGHTER_SIZE.y * 0.5) + view.shake_offset
+	camera.position = feet - Vector2(0, world.fighters[PLAYER_ID].size().y * 0.5) + view.shake_offset

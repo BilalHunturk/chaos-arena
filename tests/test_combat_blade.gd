@@ -77,7 +77,7 @@ func test_lunge_stops_at_wall():
 	var a := put(1, 0, &"blade", WALL_LEFT - 100)
 	w.step({1: press(false, true, Vector2.RIGHT)})
 	run(0.4)
-	assert_true(a.pos.x + Tuning.FIGHTER_SIZE.x / 2 <= WALL_LEFT + 0.5)
+	assert_true(a.pos.x + a.size().x / 2 <= WALL_LEFT + 0.5)
 	assert_true(not w.map.rect_hits_solid(a.rect()))
 
 

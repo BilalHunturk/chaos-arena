@@ -6,7 +6,6 @@ extends RefCounted
 # Simülasyon
 const TICK_RATE := 60
 const TILE := 32
-const FIGHTER_SIZE := Vector2(24, 40)
 
 # Hareket
 const GRAVITY := 2200.0
@@ -30,7 +29,7 @@ const CARRIER_SPEED_MULT := 0.9
 const CARRIER_DASH_CD_MULT := 1.5
 
 # Savaş
-const RESPAWN_TIME := 3.0
+const RESPAWN_TIME := 2.0
 const SPAWN_INVULN := 1.0
 const KNOCKBACK := 250.0
 
@@ -38,8 +37,8 @@ const KNOCKBACK := 250.0
 const FLAG_PICKUP_RADIUS := 28.0
 const FLAG_RETURN_TIME := 8.0
 const CAPTURES_TO_WIN := 3
-const MATCH_TIME := 300.0
-const OVERTIME_TIME := 60.0
+const MATCH_TIME := 120.0
+const OVERTIME_TIME := 30.0
 const FLAG_SIZE := Vector2(12, 12)  ## düşen bayrağın çarpışma kutusu (alt-orta noktalı)
 
 # Mermi / saldırı

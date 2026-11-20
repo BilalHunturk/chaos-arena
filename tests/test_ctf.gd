@@ -177,7 +177,7 @@ func _setup_capture_race(enemy_attacks: bool) -> void:
 	_place(blue, red_base)
 	w.step({})
 	assert_eq(blue.carrying, 1, "bayrak alındı")
-	_place(blue, Vector2(blue_base.x + Tuning.FLAG_PICKUP_RADIUS + Tuning.FIGHTER_SIZE.x * 0.5 + 0.8, 416))
+	_place(blue, Vector2(blue_base.x + Tuning.FLAG_PICKUP_RADIUS + blue.size().x * 0.5 + 0.8, 416))
 	blue.vel.x = -300.0
 	blue.hp = 1
 	_place(red, Vector2(blue.pos.x + 40, 416))

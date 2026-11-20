@@ -68,7 +68,7 @@ func _add_arc(e: Dictionary) -> void:
 		reach = src.def.swing_range
 		arc_deg = src.def.swing_arc_deg
 	elif e.kind == "combo":
-		reach = src.def.combo_range + Tuning.FIGHTER_SIZE.x * 0.5
+		reach = src.def.combo_range + src.size().x * 0.5
 		arc_deg = src.def.combo_arc_deg
 	else:
 		return
@@ -88,7 +88,7 @@ func advance(delta: float) -> void:
 		_trail_timers[id] -= delta
 		var f: Fighter = _world.fighters.get(id)
 		if f != null and f.alive:
-			_ghosts.append({"pos": _interp.pos_of("f%d" % id, alpha), "size": _body_size(f), "color": _team_color(f.team), "t": TRAIL_TIME})
+			_ghosts.append({"pos": _interp.pos_of("f%d" % id, alpha), "size": f.size(), "color": _team_color(f.team), "t": TRAIL_TIME})
 		if _trail_timers[id] <= 0.0:
 			_trail_timers.erase(id)
 	_tick_list(_ghosts, delta)
@@ -106,13 +106,6 @@ func _tick_list(list: Array, delta: float) -> void:
 
 func _team_color(team: int) -> Color:
 	return TEAM_COLORS[team]
-
-
-func _body_size(f: Fighter) -> Vector2:
-	match f.char_id:
-		&"earth": return Vector2(34, 40)
-		&"blade": return Vector2(16, 44)
-	return Tuning.FIGHTER_SIZE
 
 
 func _draw() -> void:
@@ -192,7 +185,7 @@ func _draw_projectiles() -> void:
 		if p.kind == "hook":
 			var owner_key := "f%d" % p.owner_id
 			if _interp.has_key(owner_key):
-				var from := _interp.pos_of(owner_key, alpha) - Vector2(0, Tuning.FIGHTER_SIZE.y * 0.5)
+				var from := _interp.pos_of(owner_key, alpha) - Vector2(0, _world.fighters[p.owner_id].size().y * 0.5)
 				draw_line(from, pos, Color("#c9ced9"), 2.0)
 			draw_circle(pos, p.radius + 2.0, Color("#e5e7eb"))
 		else:
@@ -204,7 +197,7 @@ func _draw_fighter(f: Fighter) -> void:
 	if not f.alive:
 		return
 	var feet := _interp.pos_of("f%d" % f.id, alpha)
-	var body_size := _body_size(f)
+	var body_size := f.size()
 	var body := Rect2(feet - Vector2(body_size.x * 0.5, body_size.y), body_size)
 	var col := _team_color(f.team)
 	if f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0:

@@ -171,7 +171,7 @@ static func _earth_wall(world: World, f: Fighter, aim: Vector2) -> void:
 	if side == 0:
 		side = f.facing
 	var size: Vector2 = f.def.wall_size
-	var cx: float = f.pos.x + side * f.def.wall_offset
+	var cx: float = f.pos.x + side * (f.size().x * 0.5 + size.x * 0.5 + f.def.wall_gap)
 	var bottom := _ground_y(world.map, cx, f.pos.y)
 	var rect := Rect2(cx - size.x * 0.5, bottom - size.y, size.x, size.y)
 	var ignore: Array[int] = []
@@ -196,7 +196,7 @@ static func _ground_y(map: MapData, x: float, y: float) -> float:
 
 static func _blade_combo(world: World, f: Fighter, aim: Vector2) -> void:
 	var damages: Array = f.def.combo_damage
-	var reach: float = f.def.combo_range + Tuning.FIGHTER_SIZE.x * 0.5
+	var reach: float = f.def.combo_range + f.size().x * 0.5
 	var half := deg_to_rad(f.def.combo_arc_deg) * 0.5
 	var walls := _enemy_wall_rects(world, f.team)
 	for e in _enemies(world, f):

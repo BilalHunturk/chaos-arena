@@ -65,7 +65,7 @@ func test_hook_on_wall_pulls_owner():
 	var a := put(1, 0, &"chain", 400)
 	w.step({1: press(false, true, Vector2.RIGHT)})
 	run(0.6)
-	assert_near(a.pos.x + Tuning.FIGHTER_SIZE.x / 2, WALL_LEFT, 2.0)
+	assert_near(a.pos.x + a.size().x / 2, WALL_LEFT, 2.0)
 
 
 func test_hook_misses_beyond_range():
@@ -88,7 +88,7 @@ func test_hook_pull_stops_at_wall():
 	for i in ticks(0.5):
 		w.step({})
 		assert_true(not w.map.rect_hits_solid(e.rect()), "duvara gömülmedi")
-	assert_near(e.pos.x + Tuning.FIGHTER_SIZE.x / 2, WALL_LEFT, 1.0)
+	assert_near(e.pos.x + e.size().x / 2, WALL_LEFT, 1.0)
 
 
 func test_hook_in_flight_survives_owner_character_switch():

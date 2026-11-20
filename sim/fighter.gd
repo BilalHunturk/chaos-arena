@@ -73,13 +73,18 @@ func spawn_at(p: Vector2) -> void:
 	lunging = false
 
 
+## Karaktere özgü gövde boyutu (alt-orta noktalı kutu).
+func size() -> Vector2:
+	return def.body_size
+
+
 func rect() -> Rect2:
-	var s := Tuning.FIGHTER_SIZE
+	var s := size()
 	return Rect2(pos.x - s.x * 0.5, pos.y - s.y, s.x, s.y)
 
 
 func center() -> Vector2:
-	return pos - Vector2(0, Tuning.FIGHTER_SIZE.y * 0.5)
+	return pos - Vector2(0, size().y * 0.5)
 
 
 func can_be_hit() -> bool:
@@ -157,7 +162,7 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 			jump_buffer = 0.0
 		vel.y = minf(vel.y + Tuning.GRAVITY * dt, Tuning.MAX_FALL)
 
-	var r := GridPhysics.move_box(map, pos, Tuning.FIGHTER_SIZE, vel, dt, blockers)
+	var r := GridPhysics.move_box(map, pos, size(), vel, dt, blockers)
 	pos = r.pos
 	vel = r.vel
 	if pull_ended:

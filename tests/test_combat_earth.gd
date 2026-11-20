@@ -46,7 +46,7 @@ func test_wall_blocks_enemy_not_ally():
 	assert_eq(_wall_count(), 1)
 	var rect: Rect2 = w.walls[0].rect
 	run(1.0, {3: press(false, false, Vector2.ZERO, Vector2(-1, 0)), 2: press(false, false, Vector2.ZERO, Vector2(-1, 0))})
-	assert_near(e.pos.x - Tuning.FIGHTER_SIZE.x / 2, rect.end.x, 1.0, "rakip duvarda durdu")
+	assert_near(e.pos.x - e.size().x / 2, rect.end.x, 1.0, "rakip duvarda durdu")
 	assert_true(ally.pos.x < rect.position.x, "takım arkadaşı geçti")
 
 
@@ -89,7 +89,7 @@ func test_enemy_inside_new_wall_can_walk_out():
 	run(0.5, {3: press(false, false, Vector2.ZERO, Vector2(1, 0))})
 	assert_true(not rect.intersects(e.rect()), "duvardan çıktı")
 	run(0.5, {3: press(false, false, Vector2.ZERO, Vector2(-1, 0))})
-	assert_true(e.pos.x - Tuning.FIGHTER_SIZE.x / 2 >= rect.end.x - 0.5, "geri giremedi")
+	assert_true(e.pos.x - e.size().x / 2 >= rect.end.x - 0.5, "geri giremedi")
 
 
 func test_rock_in_flight_survives_owner_character_switch():

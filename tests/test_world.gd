@@ -76,19 +76,19 @@ func test_damage_and_death_event():
 	assert_eq(c.hp, 0, "ölü yeniden hasar almaz / can eksiye düşmez")
 
 
-func test_respawn_after_3s_with_invuln():
+func test_respawn_after_respawn_time_with_invuln():
 	var w := _world()
 	var a := w.add_fighter(1, 0, &"chain")
 	var c := w.add_fighter(3, 1, &"chain")
 	c.pos = Vector2(400, 352)
 	c.invuln = 0.0
 	w.apply_damage(c, 200, a, Vector2.RIGHT)
-	for i in ticks(2.95):
+	for i in ticks(Tuning.RESPAWN_TIME - 0.05):
 		w.step({})
-	assert_true(not c.alive, "2.95 sn'de hâlâ ölü")
-	for i in ticks(3.05) - ticks(2.95):
+	assert_true(not c.alive, "RESPAWN_TIME - 0.05 sn'de hâlâ ölü")
+	for i in ticks(Tuning.RESPAWN_TIME + 0.05) - ticks(Tuning.RESPAWN_TIME - 0.05):
 		w.step({})
-	assert_true(c.alive, "3.05 sn'de doğdu")
+	assert_true(c.alive, "RESPAWN_TIME + 0.05 sn'de doğdu")
 	assert_eq(c.hp, 100)
 	assert_vec_near(c.pos, w.map.spawns[1][0], 2.0)
 	assert_true(not c.can_be_hit(), "doğunca dokunulmaz")

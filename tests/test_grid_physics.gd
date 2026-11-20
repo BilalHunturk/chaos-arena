@@ -15,7 +15,7 @@ const MAP := """
 #..................#
 ####################
 """
-const SIZE := Tuning.FIGHTER_SIZE
+const SIZE := Vector2(24, 40)  # geometri testi: sabit örnek kutu
 
 
 func _fall(m: MapData, pos: Vector2, seconds: float, dt: float) -> MoveResult:
