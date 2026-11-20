@@ -52,3 +52,86 @@ func test_view_unknown_bone_does_not_error():
 	assert_vec_near(view.bone_global_position(&"yok"), Vector2(50, 60), 0.001)
 	assert_true(view.bone_global_position(&"hand") != Vector2(50, 60))
 	view.free()
+
+
+## Kemiklerin genel dönüşümleri (RigView ile aynı kural). pose: AnimClip.sample çıktısı; boş = dinlenme.
+static func _bone_xforms(rig: RigDef, pose: Dictionary) -> Dictionary:
+	var xf := {}
+	for b in rig.bones:
+		var off := Vector2.ZERO
+		var rot := 0.0
+		if pose.has(b.name):
+			off = pose[b.name].off
+			rot = pose[b.name].rot
+		var local := Transform2D(rot, (b.pos as Vector2) + off)
+		xf[b.name] = local if b.parent == &"" else (xf[b.parent] as Transform2D) * local
+	return xf
+
+
+## Silah elindeki parçaların el kökenine en uzak noktası (kılıç ucu), kemik yerel.
+static func _weapon_tip(rig: RigDef) -> Vector2:
+	var tip := Vector2.ZERO
+	for p in rig.parts:
+		if p.bone == &"hand":
+			for v in p.points:
+				if (v as Vector2).length() > tip.length():
+					tip = v
+	return tip
+
+
+func test_blade_silhouette_bounds():
+	var rig := CharacterRigs.get_rig(&"blade")
+	var xf := _bone_xforms(rig, {})
+	var box := Rect2()
+	var first := true
+	for p in rig.parts:
+		for v in p.points:
+			var g: Vector2 = (xf[p.bone] as Transform2D) * (v as Vector2)
+			if first:
+				box = Rect2(g, Vector2.ZERO)
+				first = false
+			else:
+				box = box.expand(g)
+	assert_true(box.size.x >= 16.0 and box.size.x <= 40.0, "genişlik 16–40: %s" % str(box))
+	assert_true(box.size.y >= 50.0 and box.size.y <= 62.0, "yükseklik 50–62: %s" % str(box))
+	assert_near(box.end.y, 0.0, 1.0, "ayak tabanı y=0")
+	assert_true(box.position.y >= -58.5, "başlık en fazla -58: %s" % str(box))
+
+
+## Kombo vuruş anında kılıç ucu isabet yayını süpürür: menzile uzanır, en uzak an yay içinde, yayda açısı değişir.
+func test_blade_combo_tip_sweeps_hit_arc():
+	var rig := CharacterRigs.get_rig(&"blade")
+	var def := CharacterDefs.get_def(&"blade")
+	var reach: float = def.combo_range + rig.body_size.x * 0.5
+	var half_arc: float = def.combo_arc_deg * 0.5
+	var center := Vector2(0, -rig.body_size.y * 0.5)
+	var tip := _weapon_tip(rig)
+	assert_true(tip.length() > 20.0, "kılıç el kemiğinde: %s" % str(tip))
+	for n in ["combo1", "combo2", "combo3"]:
+		var clip: AnimClip = rig.clips[StringName(n + "_active")]
+		var far := Vector2.ZERO
+		var min_a := 999.0
+		var max_a := -999.0
+		for i in 21:
+			var xf := _bone_xforms(rig, clip.sample(i / 20.0))
+			var d: Vector2 = (xf[&"hand"] as Transform2D) * tip - center
+			if d.length() > far.length():
+				far = d
+			var a := rad_to_deg(d.angle())
+			if d.length() >= reach * 0.6 and absf(a) <= half_arc + 15.0:
+				min_a = minf(min_a, a)
+				max_a = maxf(max_a, a)
+		assert_true(far.length() >= reach * 0.75 and far.length() <= reach * 1.15, "%s uç menzili %.1f / %.1f" % [n, far.length(), reach])
+		assert_true(absf(rad_to_deg(far.angle())) <= half_arc, "%s en uzak an yay içinde: %.0f°" % [n, rad_to_deg(far.angle())])
+		assert_true(max_a - min_a >= 50.0, "%s yay süpürmesi %.0f..%.0f" % [n, min_a, max_a])
+
+
+## Atılma vuruş anında kılıç düz ileri uzanır.
+func test_blade_lunge_thrusts_forward():
+	var rig := CharacterRigs.get_rig(&"blade")
+	var tip := _weapon_tip(rig)
+	var xf := _bone_xforms(rig, (rig.clips[&"lunge_active"] as AnimClip).sample(0.5))
+	var hand: Transform2D = xf[&"hand"]
+	var dir: Vector2 = hand * tip - hand.origin
+	assert_true(absf(rad_to_deg(dir.angle())) <= 20.0, "kılıç ileri: %s" % str(dir))
+	assert_true((hand * tip).x >= rig.body_size.x * 2.0, "uç önde: %s" % str(hand * tip))
