@@ -80,3 +80,7 @@ func visual_height() -> float:
 	if _frame.is_empty():
 		return _body_size.y
 	return (_frame.anchor as Vector2).y
+
+
+func body_size() -> Vector2:
+	return _body_size

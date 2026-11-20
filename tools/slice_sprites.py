@@ -20,6 +20,13 @@ Adımlar
      aynı satır çizgisine göre yukarıda kalır); yatay = gövde bandındaki
      (figür yüksekliğinin %45-70'i) piksellerin medyan x'i.
   5. Bir animasyonun tüm kareleri aynı tuval boyutunda, çapalar çakışacak şekilde.
+
+Kılıç izi efekti ("fx" tablosu): kaynak zaten gerçek alfa kanalı taşır (RGBA, saydam
+arka plan; beyaz gövde dahil), bu yüzden arka plan temizliği gerekmez — yalnızca
+çok düşük alfa (toz) süpürülür, küçük ayrık lekeler atılır. 4 kare aynı hücre
+koordinatında kalır (ortak tuval, tek çapa = tam hilalin sol ucu = savurmanın başladığı
+nokta). Kare ölçeği: tam hilalin uzunluğu fx "length" piksel olacak şekilde; oyunda
+asıl boyut çizim anında menzile göre ayarlanır (WorldView.SLASH_*).
 """
 import json
 import math
@@ -59,8 +66,13 @@ CHARACTERS = {
             "combo2_3x2": dict(cols=3, rows=2, anims=[("combo2", 0, 6)], gauge="turban"),
             "combo3_3x2": dict(cols=3, rows=2, anims=[("combo3", 0, 6)], gauge="turban"),
         },
+        # kılıç izi: sayfa, kare sayısı, tam hilalin (3. kare) kaynaktaki uzunluğu -> fx_length oyun px
+        "fx": dict(sheet="slash_fx_4x1", name="slash", cols=4, full=2, length=128.0),
     },
 }
+
+FX_ALPHA_MIN = 10  # bunun altındaki alfa toz sayılır (0..255)
+FX_SPECK_MIN = 40  # bundan küçük ayrık bileşenler atılır (piksel)
 
 BG_MIN = 244  # kenardan taşan "arka plan" eşiği (min kanal)
 RING = 3  # yumuşak kenar halkası (kaynak px)
@@ -264,6 +276,55 @@ def render_anim(rgb, alpha, frames, anchors, scale):
     return imgs
 
 
+def slice_fx(src, cfg):
+    """Kılıç izi karelerini keser. -> (imgs [(RGBA Image, anchor)], ölçek)."""
+    im = Image.open(os.path.join(src, cfg["sheet"] + ".webp")).convert("RGBA")
+    arr = np.asarray(im).astype(np.float32)
+    rgb, alpha = arr[..., :3], arr[..., 3] / 255.0
+    alpha = np.where(alpha * 255.0 < FX_ALPHA_MIN, 0.0, alpha)
+    lab, n = ndi.label(alpha > 0, structure=np.ones((3, 3)))
+    if n:
+        sz = ndi.sum(alpha > 0, lab, range(1, n + 1))
+        keep = np.isin(lab, [i + 1 for i in range(n) if sz[i] >= FX_SPECK_MIN])
+        alpha = np.where(keep, alpha, 0.0)
+    h, w = alpha.shape
+    cw = w // cfg["cols"]
+    boxes = []
+    for c in range(cfg["cols"]):
+        ys, xs = np.nonzero(alpha[:, c * cw:(c + 1) * cw] > 0)
+        boxes.append((xs.min(), ys.min(), xs.max() + 1, ys.max() + 1))  # hücre yerel koordinatı
+    # çapa: tam hilalin en soldaki ucu (hücre yerel)
+    fb = boxes[cfg["full"]]
+    col = alpha[:, cfg["full"] * cw + fb[0]:cfg["full"] * cw + fb[0] + 4]
+    ay_src = float(np.nonzero(col > 0)[0].mean())
+    ax_src = float(fb[0])
+    scale = cfg["length"] / float(fb[2] - fb[0])
+    x0 = min(b[0] for b in boxes); y0 = min(b[1] for b in boxes)
+    x1 = max(b[2] for b in boxes); y1 = max(b[3] for b in boxes)
+    left = int(math.ceil((ax_src - x0) * scale)) + PAD
+    up = int(math.ceil((ay_src - y0) * scale)) + PAD
+    cvw = left + int(math.ceil((x1 - ax_src) * scale)) + PAD
+    cvh = up + int(math.ceil((y1 - ay_src) * scale)) + PAD
+    imgs = []
+    for c in range(cfg["cols"]):
+        bx0, by0, bx1, by1 = boxes[c]
+        sl = slice(c * cw + bx0, c * cw + bx1)
+        sub_a = alpha[by0:by1, sl]
+        sub_rgb = rgb[by0:by1, sl]
+        pm = np.concatenate([sub_rgb * sub_a[..., None], sub_a[..., None] * 255.0], axis=2)
+        nw = max(1, int(round((bx1 - bx0) * scale)))
+        nh = max(1, int(round((by1 - by0) * scale)))
+        rs = [np.asarray(Image.fromarray(pm[..., k].astype(np.float32)).resize((nw, nh), Image.LANCZOS)) for k in range(4)]
+        a = np.clip(rs[3], 0, 255)
+        colr = np.stack(rs[:3], -1)
+        colr = np.where(a[..., None] > 0.5, colr / np.maximum(a[..., None], 1e-3) * 255.0, 0)
+        piece = Image.fromarray(np.dstack([np.clip(colr, 0, 255), a]).astype(np.uint8))
+        canvas = Image.new("RGBA", (cvw, cvh), (0, 0, 0, 0))
+        canvas.paste(piece, (left + int(round((bx0 - ax_src) * scale)), up + int(round((by0 - ay_src) * scale))))
+        imgs.append((canvas, (left, up)))
+    return imgs
+
+
 def contact_sheet(anims, path):
     """Tüm kareler yan yana, çapa noktası kırmızı çarpı; koyu zeminde."""
     rows = []
@@ -320,6 +381,17 @@ def run(char, contact=None):
             result["anims"][anim] = entries
             preview[anim] = imgs
             print("  %-7s %d kare, tuval %dx%d" % (anim, len(imgs), imgs[0][0].width, imgs[0][0].height))
+    fx = cfg.get("fx")
+    if fx:
+        os.makedirs(os.path.join(out, "fx"), exist_ok=True)
+        fimgs = slice_fx(src, fx)
+        result["fx"] = {fx["name"]: [], fx["name"] + "_length": fx["length"]}
+        for i, (im, anc) in enumerate(fimgs):
+            fn = "fx/%s_%d.png" % (fx["name"], i)
+            im.save(os.path.join(out, fn), optimize=True)
+            result["fx"][fx["name"]].append({"file": fn, "anchor": [anc[0], anc[1]]})
+        preview["fx_" + fx["name"]] = fimgs
+        print("  fx %s: %d kare, tuval %dx%d" % (fx["name"], len(fimgs), fimgs[0][0].width, fimgs[0][0].height))
     with open(os.path.join(out, "frames.json"), "w", encoding="utf-8", newline="\n") as fh:
         # kare başına tek satır (okunur fark)
         lines = ["{", ' "scale": %s,' % result["scale"], ' "anims": {']
@@ -330,7 +402,22 @@ def run(char, contact=None):
             for j, e in enumerate(es):
                 lines.append("   %s%s" % (json.dumps(e), "," if j < len(es) - 1 else ""))
             lines.append("  ]" + ("," if k < len(names) - 1 else ""))
-        lines += [" }", "}"]
+        lines += [" }" + ("," if "fx" in result else "")]
+        if "fx" in result:
+            fxd = result["fx"]
+            lines.append(' "fx": {')
+            ks = list(fxd)
+            for k, key in enumerate(ks):
+                tail = "," if k < len(ks) - 1 else ""
+                if isinstance(fxd[key], list):
+                    lines.append('  "%s": [' % key)
+                    for j, e in enumerate(fxd[key]):
+                        lines.append("   %s%s" % (json.dumps(e), "," if j < len(fxd[key]) - 1 else ""))
+                    lines.append("  ]" + tail)
+                else:
+                    lines.append('  "%s": %s%s' % (key, json.dumps(fxd[key]), tail))
+            lines.append(" }")
+        lines.append("}")
         fh.write("\n".join(lines) + "\n")
     if contact:
         contact_sheet(preview, contact)

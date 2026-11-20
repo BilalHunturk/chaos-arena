@@ -7,6 +7,8 @@ const MAP_PATH := "res://maps/arena_02.txt"
 const PLAYER_ID := 1
 const PLAYER_TEAM := 0
 const DUMMIES := {11: &"chain", 12: &"earth", 13: &"blade"}
+const DEMO_START := 1.0  ## --demo-attack: ilk saldırı zamanı (sn)
+const DEMO_INTERVAL := 0.3  ## --demo-attack: saldırılar arası (sn)
 const CHAR_KEYS := {KEY_F1: &"chain", KEY_F2: &"earth", KEY_F3: &"blade"}
 
 var world: World
@@ -17,6 +19,10 @@ var view: WorldView
 var hud: Hud
 var camera: Camera2D
 var player_char: StringName = &"chain"
+var demo_attacks := 0  ## `--demo-attack[=N]`: oyuncu ~1 sn sonra N kez (varsayılan 1) saldırır (ekran görüntüsü için)
+var demo_aim := Vector2.RIGHT  ## `--demo-aim=left|right|up|down`
+var _demo_time := 0.0
+var _demo_fired := 0
 
 
 func _ready() -> void:
@@ -31,6 +37,13 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--char=") and CharacterDefs.IDS.has(StringName(a.substr(7))):
 			player_char = StringName(a.substr(7))
+	for a in OS.get_cmdline_user_args():
+		if a == "--demo-attack":
+			demo_attacks = 1
+		elif a.begins_with("--demo-attack="):
+			demo_attacks = int(a.substr(14))
+		elif a.begins_with("--demo-aim="):
+			demo_aim = {"left": Vector2.LEFT, "up": Vector2.UP, "down": Vector2.DOWN}.get(a.substr(11), Vector2.RIGHT)
 	view = WorldView.new()
 	view.debug_hitboxes = OS.get_cmdline_user_args().has("--hitbox")
 	add_child(view)
@@ -81,6 +94,12 @@ func _switch_character(char_id: StringName) -> void:
 func _physics_process(_delta: float) -> void:
 	var me: Fighter = world.fighters[PLAYER_ID]
 	var frame := keyboard.sample(get_global_mouse_position(), me.center())
+	if demo_attacks > 0:
+		_demo_time += 1.0 / Tuning.TICK_RATE
+		if _demo_fired < demo_attacks and _demo_time >= DEMO_START + _demo_fired * DEMO_INTERVAL:
+			frame.attack = true
+			frame.aim = demo_aim
+			_demo_fired += 1
 	world.step({PLAYER_ID: frame})
 	interp.capture(world)
 	view.consume_events()

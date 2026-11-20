@@ -71,5 +71,14 @@
    {"file": "combo3_4.png", "anchor": [43, 90]},
    {"file": "combo3_5.png", "anchor": [43, 90]}
   ]
+ },
+ "fx": {
+  "slash": [
+   {"file": "fx/slash_0.png", "anchor": [1, 9]},
+   {"file": "fx/slash_1.png", "anchor": [1, 9]},
+   {"file": "fx/slash_2.png", "anchor": [1, 9]},
+   {"file": "fx/slash_3.png", "anchor": [1, 9]}
+  ],
+  "slash_length": 128.0
  }
 }

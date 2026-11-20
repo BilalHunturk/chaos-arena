@@ -23,6 +23,11 @@ const GHOST_ALPHA := 0.3
 const ARC_TIME := 0.14
 const ARC_ALPHA := 0.7
 const ARC_TAIL := 0.45  ## yay izinin kuyruk uzunluğu (toplam yayın oranı)
+const SLASH_TIME := 0.14  ## kılıç izi 4 karesinin toplam süresi (sn)
+const SLASH_Z := 50  ## kılıç izi katmanı (dövüşçülerin önünde, diğer efektlerin arkasında)
+const SLASH_TILT_DEG := [0.0, -25.0, 30.0]  ## kombo adımına göre izin nişan açısına eklenen eğim (yerel; eksi = yukarı)
+const SLASH_HAND_HEIGHT := 0.52  ## iz kökeninin yüksekliği (gövde yüksekliği oranı, ayaktan): saldırı duruşunda kılıç eli
+const LUNGE_STRETCH := 1.3  ## atılma izinin yatay uzaması
 const SPARK_TIME := 0.22
 const SCATTER_TIME := 0.5
 const SCATTER_SPEED := 260.0
@@ -62,6 +67,9 @@ var _flashes := {}  ## dövüşçü id -> kalan süre
 var _trail_timers := {}  ## dövüşçü id -> kalan iz süresi
 var _ghost_clock := {}  ## dövüşçü id -> sonraki iz anına kalan süre
 var _ghosts: Array = []  ## {polys: Array[PackedVector2Array], t}
+var _slashes: Array = []  ## kılıç izleri {id, sprite, t, aim, tilt, stretch, scale}
+var _slash_layer: Node2D
+var _slash_materials := {}  ## takım -> ShaderMaterial
 var _arcs: Array = []  ## {pos, dir, range, half, flip, t}
 var _sparks: Array = []  ## {pos, vel, kind, len, size, color, t}
 var _pieces: Array = []  ## {pts, pos, vel, rot, spin, color, t}
@@ -75,6 +83,9 @@ func _ready() -> void:
 	_rig_layer = Node2D.new()
 	_rig_layer.z_index = RIG_Z
 	add_child(_rig_layer)
+	_slash_layer = Node2D.new()
+	_slash_layer.z_index = SLASH_Z
+	add_child(_slash_layer)
 	_fx = Node2D.new()
 	_fx.z_index = FX_Z
 	_fx.draw.connect(_draw_effects)
@@ -91,6 +102,9 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_ghost_clock.clear()
 	_ghosts.clear()
 	_arcs.clear()
+	for sl in _slashes:
+		(sl.sprite as Node).queue_free()
+	_slashes.clear()
 	_sparks.clear()
 	_pieces.clear()
 	_copies.clear()
@@ -140,7 +154,71 @@ func consume_events() -> void:
 				_trail_timers[e.target] = TRAIL_TIME
 				_ghost_clock[e.target] = 0.0
 			"attack":
-				_add_arc(e)
+				if not _add_slash(e):
+					_add_arc(e)
+
+
+## Çizimli karakterin kılıç izi (combo/lunge); çizimi yoksa false (yay izine düşülür).
+func _add_slash(e: Dictionary) -> bool:
+	if e.kind != &"combo" and e.kind != &"lunge":
+		return false
+	var src: Fighter = _world.fighters.get(e.source)
+	var cached: Dictionary = _rigs.get(e.source, {})
+	if src == null or not (cached.get("rig_view") is SpriteView):
+		return false
+	var set: SpriteSet = (cached.rig_view as SpriteView).sprite_set
+	var frames: Array = set.fx.get(&"slash", [])
+	if frames.is_empty() or set.fx_length(&"slash") <= 0.0:
+		return false
+	var tilt := 0.0
+	var stretch := 1.0
+	if e.kind == &"combo":
+		tilt = deg_to_rad(SLASH_TILT_DEG[clampi(src.attack_step, 0, SLASH_TILT_DEG.size() - 1)])
+	else:
+		stretch = LUNGE_STRETCH
+	# tam hilalin ucu vuruş menzilinde (gövde merkezinden) bitsin; köken kılıç elinde
+	var hand_x := src.size().x * 0.5 + SpriteView.HAND_FORWARD
+	var reach: float = src.def.combo_range + src.size().x * 0.5
+	var sp := Sprite2D.new()
+	sp.centered = false
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	sp.material = _slash_material(src.team)
+	_slash_layer.add_child(sp)
+	_slashes.append({"id": e.source, "sprite": sp, "t": SLASH_TIME, "aim": e.dir, "tilt": tilt,
+		"stretch": stretch, "scale": (reach - hand_x) / set.fx_length(&"slash"), "frames": frames})
+	_update_slash(_slashes[-1])
+	return true
+
+
+func _slash_material(team: int) -> ShaderMaterial:
+	if not _slash_materials.has(team):
+		var m := ShaderMaterial.new()
+		m.shader = SpriteView.SHADER
+		m.set_shader_parameter("team_color", Palette.TEAM_SCARF[clampi(team, 0, Palette.TEAM_SCARF.size() - 1)])
+		_slash_materials[team] = m
+	return _slash_materials[team]
+
+
+## İzi saldıranın (ara değerlenmiş) kılıç eline yapıştırır; kare süreye göre seçilir.
+func _update_slash(sl: Dictionary) -> void:
+	var cached: Dictionary = _rigs.get(sl.id, {})
+	var sp: Sprite2D = sl.sprite
+	if not (cached.get("rig_view") is SpriteView):
+		sl.t = 0.0
+		return
+	var frames: Array = sl.frames
+	var fr: Dictionary = frames[SpriteSet.fx_frame_index(1.0 - sl.t / SLASH_TIME, frames.size())]
+	sp.texture = fr.texture
+	sp.offset = -(fr.anchor as Vector2)
+	var aim: Vector2 = sl.aim
+	var sx := 1.0 if aim.x >= 0.0 else -1.0
+	var phi := atan2(aim.y, absf(aim.x)) + float(sl.tilt)  # sağa bakan yerel açı
+	var rv := cached.rig_view as SpriteView
+	var hand := rv.bone_global_position(&"hand")
+	hand.y = rv.global_position.y - rv.body_size().y * SLASH_HAND_HEIGHT
+	sp.global_position = hand
+	sp.rotation = phi if sx > 0.0 else -phi
+	sp.scale = Vector2(sx * sl.scale * sl.stretch, sl.scale)
 
 
 func _add_arc(e: Dictionary) -> void:
@@ -268,6 +346,14 @@ func advance(delta: float) -> void:
 	_tick_list(_ghosts, delta)
 	_tick_list(_copies, delta)
 	_tick_list(_arcs, delta)
+	for sl in _slashes:
+		sl.t -= delta
+		if sl.t > 0.0:
+			_update_slash(sl)
+	for i in range(_slashes.size() - 1, -1, -1):
+		if _slashes[i].t <= 0.0:
+			(_slashes[i].sprite as Node).queue_free()
+			_slashes.remove_at(i)
 	for s in _sparks:
 		s.pos += s.vel * delta
 		s.vel *= maxf(1.0 - 5.0 * delta, 0.0)

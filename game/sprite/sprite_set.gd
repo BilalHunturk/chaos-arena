@@ -9,10 +9,14 @@ const JUMP_RISE_FIRST := 1  ## zıplama karelerinden yükselişte kullanılan il
 const JUMP_RISE_COUNT := 4  ## yükseliş kare sayısı (1–4)
 const LOOP_ANIMS := ["idle", "run", "fall", "dash"]  ## u ile doğrudan kare seçilen döngü/akış klipleri
 
+const SLASH_FRAMES := 4  ## kılıç izi kare sayısı
+
 static var _cache := {}
 
 var char_id: StringName
 var anims := {}  ## anim -> Array[{texture: Texture2D, anchor: Vector2}]
+var fx := {}  ## efekt adı -> Array[{texture, anchor}] (çapa = savurmanın başladığı uç)
+var _fx_length := {}  ## efekt adı -> tam efektin tuval içindeki uzunluğu (piksel)
 
 
 static func exists(id: StringName) -> bool:
@@ -42,7 +46,27 @@ static func _load(id: StringName) -> SpriteSet:
 			var a: Array = e.anchor
 			frames.append({"texture": load(dir + String(e.file)) as Texture2D, "anchor": Vector2(a[0], a[1])})
 		ss.anims[StringName(anim)] = frames
+	var fxd: Dictionary = d.get("fx", {})
+	for name in fxd:
+		if not (fxd[name] is Array):
+			continue
+		var frames: Array = []
+		for e in fxd[name]:
+			var a: Array = e.anchor
+			frames.append({"texture": load(dir + String(e.file)) as Texture2D, "anchor": Vector2(a[0], a[1])})
+		ss.fx[StringName(name)] = frames
+		ss._fx_length[StringName(name)] = float(fxd.get(String(name) + "_length", 0.0))
 	return ss
+
+
+## Efektin tam uzunluğu (piksel); yoksa 0.
+func fx_length(name: StringName) -> float:
+	return _fx_length.get(name, 0.0)
+
+
+## Efekt ilerlemesi k (0..1) -> kare indeksi.
+static func fx_frame_index(k: float, count: int) -> int:
+	return clampi(floori(k * count), 0, count - 1)
 
 
 ## Klip adı + u → {"anim": String, "index": int}. counts: anim -> kare sayısı.

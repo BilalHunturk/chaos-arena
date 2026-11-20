@@ -57,3 +57,18 @@ func test_blade_set_loads_and_frames_resolve():
 		var f := s.frame_for(clip, 0.5)
 		assert_true(f.texture != null, clip)
 	assert_true(RigCache.view_kind(&"blade") == RigCache.KIND_SPRITE and RigCache.view_kind(&"earth") == RigCache.KIND_RIG)
+
+
+func test_blade_slash_fx_loads():
+	var s := SpriteSet.for_char(&"blade")
+	assert_true(s != null)
+	var fx: Array = s.fx.get(&"slash", [])
+	assert_eq(fx.size(), SpriteSet.SLASH_FRAMES, "kılıç izi kare sayısı")
+	for e in fx:
+		assert_true(e.texture != null, "kılıç izi dokusu")
+		assert_true((e.anchor as Vector2).x >= 0.0 and (e.anchor as Vector2).y >= 0.0)
+	assert_true(s.fx_length(&"slash") > 0.0, "tam hilal uzunluğu")
+	assert_eq(SpriteSet.fx_frame_index(0.0, 4), 0)
+	assert_eq(SpriteSet.fx_frame_index(0.5, 4), 2)
+	assert_eq(SpriteSet.fx_frame_index(1.0, 4), 3, "k=1 son kareye kırpılır")
+	assert_eq(SpriteSet.fx_frame_index(-1.0, 4), 0)
