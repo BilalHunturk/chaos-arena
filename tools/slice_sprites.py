@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Boyalı kaynak sayfalardan oyun karelerini keser.
+
+Kullanım:  python tools/slice_sprites.py blade [--contact <png>]
+
+Kaynak: art/source/<karakter>/*.webp (beyaza yakın arka plan, ızgara sayfaları)
+Çıktı : assets/characters/<karakter>/<anim>_<i>.png + frames.json
+
+Adımlar
+  1. Arka plan: kenardan taşma dolgu (beyaza yakın pikseller); yalnızca dolgu
+     bölgesine komşu 3 px'lik halkada yumuşak alfa + beyaz bulaşığı temizliği.
+     Figürün içindeki açık renkler (sarık, kılıç izi) dolguya girmediği için kalır.
+  2. Kare bulma: alfa üzerinden bağlı bileşenler; her ızgara hücresinin en büyük
+     bileşeni "ana" kare, küçük ayrık parçalar (şal ucu, kılıç izi) en yakın ana
+     kareye eklenir (hücre sınırını aşan parçalar da doğru kareye gider).
+  3. Ölçek: bekleme karesinin sarık tepesi -> ayak yüksekliği REF_HEIGHT_PX olacak
+     şekilde; her sayfa, yerde duran referans karelerinin (ya da yoksa sarık
+     genişliğinin) bekleme ile aynı olması için ayrıca ayarlanır.
+  4. Çapa: ayak = satırdaki yere basan karelerin en alt noktası (havadaki kareler
+     aynı satır çizgisine göre yukarıda kalır); yatay = gövde bandındaki
+     (figür yüksekliğinin %45-70'i) piksellerin medyan x'i.
+  5. Bir animasyonun tüm kareleri aynı tuval boyutunda, çapalar çakışacak şekilde.
+"""
+import json
+import math
+import os
+import sys
+
+import numpy as np
+from PIL import Image
+from scipy import ndimage as ndi
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+REF_HEIGHT_PX = 97.0  # bekleme figürü (sarık tepesi -> ayak); kılıçla tuval ≈ 107 px
+PAD = 1  # tuval kenar boşluğu (oyun pikseli)
+
+# Karakter başına sayfa tablosu.
+#  anims : (ad, ilk_kare, kare_sayısı) sayfadaki sıralı karelere dilim
+#  gauge : "ref" (ölçek referansı), ("height", [kare...]) yerde duran kareler,
+#          "turban" (sarık genişliği oranı)
+#  ground: yere basan kare indeksleri (sayfa içi); verilmezse satırın en alt
+#          noktasına yakın olanlar otomatik seçilir
+CHARACTERS = {
+    "blade": {
+        "ref": "idle_4x1",
+        "sheets": {
+            "idle_4x1": dict(cols=4, rows=1, anims=[("idle", 0, 4)], gauge="ref"),
+            "run_jump_4x4": dict(
+                cols=4, rows=4,
+                anims=[("run", 0, 8), ("jump", 8, 8)],
+                gauge=("height", [8, 15]),
+                ground=[0, 1, 2, 4, 5, 6, 7, 8, 9, 14, 15],
+            ),
+            "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="turban", ground=[]),
+            "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="turban", ground=[0, 1, 3]),
+            "lunge_3x2": dict(cols=3, rows=2, anims=[("lunge", 0, 6)], gauge=("height", [5])),
+            "combo1_3x2": dict(cols=3, rows=2, anims=[("combo1", 0, 6)], gauge="turban"),
+            "combo2_3x2": dict(cols=3, rows=2, anims=[("combo2", 0, 6)], gauge="turban"),
+            "combo3_3x2": dict(cols=3, rows=2, anims=[("combo3", 0, 6)], gauge="turban"),
+        },
+    },
+}
+
+BG_MIN = 244  # kenardan taşan "arka plan" eşiği (min kanal)
+RING = 3  # yumuşak kenar halkası (kaynak px)
+
+
+def load_alpha(path):
+    """RGB kaynak -> (rgb float, alpha float 0..1, arka plan maskesi)."""
+    rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+    mn = rgb.min(2)
+    mx = rgb.max(2)
+    bg_like = mn >= BG_MIN
+    lab, _ = ndi.label(bg_like)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    edge = edge[edge != 0]
+    bg = np.isin(lab, edge)
+    near = ndi.binary_dilation(bg, iterations=RING) & ~bg
+    d = np.maximum(254.0 - mn, 2.5 * (mx - mn))
+    ring_a = np.clip((d - 6.0) / 34.0, 0.0, 1.0)
+    alpha = np.ones(mn.shape, np.float32)
+    alpha[bg] = 0.0
+    alpha[near] = ring_a[near]
+    alpha[alpha < 0.08] = 0.0
+    # beyaz bulaşığını çöz: c = a*F + (1-a)*255
+    a3 = np.maximum(alpha, 1e-3)[..., None]
+    fixed = np.clip((rgb - 255.0 * (1.0 - a3)) / a3, 0, 255)
+    rgb = np.where(near[..., None], fixed, rgb)
+    return rgb, alpha
+
+
+def body_mask(rgb, alpha):
+    """Kılıç (çelik gri) ve şal (turkuaz) hariç gövde pikselleri."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    chroma = rgb.max(2) - rgb.min(2)
+    steel = (chroma < 16) & (rgb.max(2) < 232)
+    teal = (r < 110) & (g > 140) & (b > 140)
+    return (alpha > 0.5) & ~steel & ~teal
+
+
+def turban_mask(rgb, alpha):
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    chroma = rgb.max(2) - rgb.min(2)
+    m = (r >= 200) & (g >= 185) & (b >= 140) & (chroma >= 14) & (chroma <= 70) & (r >= g) & (g >= b) & (alpha > 0.9)
+    return ndi.binary_opening(m, iterations=2)
+
+
+def find_frames(alpha, cols, rows):
+    """Her hücre için ana bileşen + yakın küçük parçalar. -> [bool maske]."""
+    h, w = alpha.shape
+    cw, ch = w / cols, h / rows
+    solid = alpha > 0.3
+    lab, n = ndi.label(solid, structure=np.ones((3, 3)))
+    objs = ndi.find_objects(lab)
+    sizes = ndi.sum(solid, lab, range(1, n + 1))
+    cents = ndi.center_of_mass(solid, lab, range(1, n + 1))
+    cell_of = []
+    for cy, cx in cents:
+        cell_of.append(min(rows - 1, int(cy // ch)) * cols + min(cols - 1, int(cx // cw)))
+    mains = {}
+    for i in range(n):
+        if sizes[i] < 300:
+            continue
+        c = cell_of[i]
+        if c not in mains or sizes[i] > sizes[mains[c]]:
+            mains[c] = i
+    assign = {c: [i] for c, i in mains.items()}
+    for i in range(n):
+        if i in mains.values() or sizes[i] < 12:
+            continue
+        sy, sx = objs[i]
+        best, bd = None, 1e9
+        for c, mi in mains.items():
+            my, mx = objs[mi]
+            dx = max(0, mx.start - sx.stop, sx.start - mx.stop)
+            dy = max(0, my.start - sy.stop, sy.start - my.stop)
+            dd = math.hypot(dx, dy)
+            if dd < bd:
+                best, bd = c, dd
+        if best is not None and bd < 0.2 * max(cw, ch):
+            assign[best].append(i)
+    out = []
+    for c in range(cols * rows):
+        ids = assign.get(c)
+        if not ids:
+            raise SystemExit("hücre %d boş" % c)
+        out.append(np.isin(lab, [i + 1 for i in ids]))
+    return out
+
+
+def analyse_sheet(path, cols, rows):
+    rgb, alpha = load_alpha(path)
+    masks = find_frames(alpha, cols, rows)
+    body = body_mask(rgb, alpha)
+    turb = turban_mask(rgb, alpha)
+    frames = []
+    for m in masks:
+        ys, xs = np.nonzero(m)
+        bm = body & m
+        by, bx = np.nonzero(bm)
+        top, bottom = by.min(), by.max()
+        # sarık genişliği: en büyük krem bileşen
+        tl, tn = ndi.label(turb & m)
+        tw = 0
+        if tn:
+            sz = ndi.sum(turb & m, tl, range(1, tn + 1))
+            tys, txs = np.nonzero(tl == (int(np.argmax(sz)) + 1))
+            tw = txs.max() - txs.min() + 1
+        frames.append(dict(
+            mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
+            top=top, bottom=bottom, bx=bx, by=by, turban_w=tw,
+        ))
+    return rgb, alpha, frames
+
+
+def torso_x(f):
+    h = f["bottom"] - f["top"]
+    lo, hi = f["bottom"] - 0.70 * h, f["bottom"] - 0.45 * h
+    sel = (f["by"] >= lo) & (f["by"] <= hi)
+    xs = f["bx"][sel] if sel.any() else f["bx"]
+    return float(np.median(xs))
+
+
+def sheet_scales(cfg_char, data):
+    """Sayfa başına ölçek (kaynak px -> oyun px)."""
+    ref = cfg_char["ref"]
+    fr = data[ref][2]
+    ref_h = float(np.median([f["bottom"] - f["top"] + 1 for f in fr]))
+    ref_scale = REF_HEIGHT_PX / ref_h
+    ref_turban = float(np.median([f["turban_w"] for f in fr]))
+    scales = {}
+    for name, cfg in cfg_char["sheets"].items():
+        g = cfg["gauge"]
+        frames = data[name][2]
+        if g == "ref":
+            s = ref_scale
+        elif g == "turban":
+            tw = float(np.median([f["turban_w"] for f in frames]))
+            s = ref_scale * ref_turban / tw
+        else:
+            hs = [frames[i]["bottom"] - frames[i]["top"] + 1 for i in g[1]]
+            s = REF_HEIGHT_PX / float(np.median(hs))
+        scales[name] = s
+    return scales
+
+
+def anchors_for_sheet(cfg, frames, rows, cols, h_src):
+    """Kare başına (ax, ay) kaynak pikselinde."""
+    n = len(frames)
+    ground = cfg.get("ground")
+    ref_h = float(np.median([f["bottom"] - f["top"] + 1 for f in frames]))
+    out = [None] * n
+    for row in range(rows):
+        idx = [row * cols + c for c in range(cols)]
+        if ground is None:
+            mx = max(frames[i]["bottom"] for i in idx)
+            gr = [i for i in idx if frames[i]["bottom"] >= mx - 0.06 * ref_h]
+        else:
+            gr = [i for i in idx if i in ground]
+        pool = gr if gr else idx
+        base = max(frames[i]["bottom"] for i in pool) + 1
+        for i in idx:
+            ay = frames[i]["bottom"] + 1 if i in gr else base
+            out[i] = (torso_x(frames[i]), float(ay))
+    return out
+
+
+def render_anim(rgb, alpha, frames, anchors, scale):
+    """Bir animasyonun karelerini ortak tuvale koyar. -> [(RGBA Image, (ax, ay))]"""
+    ext = []
+    for f, (ax, ay) in zip(frames, anchors):
+        x0, y0, x1, y1 = f["bbox"]
+        ext.append((ax - x0, ay - y0, x1 - ax, ay - y1))
+    # ay-y1 ≤ 0 olabilir (kare çapanın altına inmez) ama havada pozitif
+    left = max(e[0] for e in ext)
+    up = max(e[1] for e in ext)
+    right = max(e[2] for e in ext)
+    down = max(0.0, max(-e[3] for e in ext))
+    cw = int(math.ceil(left * scale)) + int(math.ceil(right * scale)) + 2 * PAD
+    chh = int(math.ceil(up * scale)) + int(math.ceil(down * scale)) + 2 * PAD
+    anchor = (int(math.ceil(left * scale)) + PAD, int(math.ceil(up * scale)) + PAD)
+    imgs = []
+    for f, (ax, ay) in zip(frames, anchors):
+        x0, y0, x1, y1 = f["bbox"]
+        sub_rgb = rgb[y0:y1, x0:x1]
+        sub_a = np.where(f["mask"][y0:y1, x0:x1] | (alpha[y0:y1, x0:x1] > 0), alpha[y0:y1, x0:x1], 0)
+        sub_a = np.where(ndi.binary_dilation(f["mask"][y0:y1, x0:x1], iterations=RING + 1), sub_a, 0)
+        pm = np.concatenate([sub_rgb * sub_a[..., None], sub_a[..., None] * 255.0], axis=2)
+        chans = [Image.fromarray(pm[..., k].astype(np.float32)) for k in range(4)]
+        nw = max(1, int(round((x1 - x0) * scale)))
+        nh = max(1, int(round((y1 - y0) * scale)))
+        rs = [np.asarray(c.resize((nw, nh), Image.LANCZOS)) for c in chans]
+        a = np.clip(rs[3], 0, 255)
+        col = np.stack(rs[:3], -1)
+        col = np.where(a[..., None] > 0.5, col / np.maximum(a[..., None], 1e-3) * 255.0, 0)
+        rgba = np.dstack([np.clip(col, 0, 255), a]).astype(np.uint8)
+        piece = Image.fromarray(rgba)
+        canvas = Image.new("RGBA", (cw, chh), (0, 0, 0, 0))
+        px = anchor[0] - int(round((ax - x0) * scale))
+        py = anchor[1] - int(round((ay - y0) * scale))
+        canvas.paste(piece, (px, py))
+        imgs.append((canvas, anchor))
+    return imgs
+
+
+def contact_sheet(anims, path):
+    """Tüm kareler yan yana, çapa noktası kırmızı çarpı; koyu zeminde."""
+    rows = []
+    for name, imgs in anims.items():
+        h = imgs[0][0].height + 8
+        w = sum(i.width + 8 for i, _ in imgs)
+        row = Image.new("RGBA", (w, h), (40, 44, 56, 255))
+        x = 4
+        for im, (ax, ay) in imgs:
+            row.alpha_composite(im, (x, 4))
+            for k in range(-4, 5):
+                for p in ((x + ax + k, 4 + ay), (x + ax, 4 + ay + k)):
+                    if 0 <= p[0] < w and 0 <= p[1] < h:
+                        row.putpixel(p, (255, 40, 40, 255))
+            # zemin çizgisi
+            for xx in range(x, x + im.width):
+                row.putpixel((xx, 4 + ay), (80, 255, 120, 255))
+            x += im.width + 8
+        rows.append(row)
+    W = max(r.width for r in rows)
+    H = sum(r.height for r in rows)
+    sheet = Image.new("RGBA", (W, H), (40, 44, 56, 255))
+    y = 0
+    for r in rows:
+        sheet.alpha_composite(r, (0, y))
+        y += r.height
+    sheet.save(path)
+
+
+def run(char, contact=None):
+    cfg = CHARACTERS[char]
+    src = os.path.join(ROOT, "art", "source", char)
+    out = os.path.join(ROOT, "assets", "characters", char)
+    os.makedirs(out, exist_ok=True)
+    data = {}
+    for name, sc in cfg["sheets"].items():
+        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"])
+    scales = sheet_scales(cfg, data)
+    result = {"scale": round(float(scales[cfg["ref"]]), 6), "anims": {}}
+    preview = {}
+    for name, sc in cfg["sheets"].items():
+        rgb, alpha, frames = data[name]
+        anchors = anchors_for_sheet(sc, frames, sc["rows"], sc["cols"], rgb.shape[0])
+        print("%-14s ölçek %.4f" % (name, scales[name]))
+        for anim, first, count in sc["anims"]:
+            fr = frames[first:first + count]
+            an = anchors[first:first + count]
+            imgs = render_anim(rgb, alpha, fr, an, scales[name])
+            entries = []
+            for i, (im, anc) in enumerate(imgs):
+                fn = "%s_%d.png" % (anim, i)
+                im.save(os.path.join(out, fn), optimize=True)
+                entries.append({"file": fn, "anchor": [anc[0], anc[1]]})
+            result["anims"][anim] = entries
+            preview[anim] = imgs
+            print("  %-7s %d kare, tuval %dx%d" % (anim, len(imgs), imgs[0][0].width, imgs[0][0].height))
+    with open(os.path.join(out, "frames.json"), "w", encoding="utf-8", newline="\n") as fh:
+        # kare başına tek satır (okunur fark)
+        lines = ["{", ' "scale": %s,' % result["scale"], ' "anims": {']
+        names = list(result["anims"])
+        for k, an in enumerate(names):
+            lines.append('  "%s": [' % an)
+            es = result["anims"][an]
+            for j, e in enumerate(es):
+                lines.append("   %s%s" % (json.dumps(e), "," if j < len(es) - 1 else ""))
+            lines.append("  ]" + ("," if k < len(names) - 1 else ""))
+        lines += [" }", "}"]
+        fh.write("\n".join(lines) + "\n")
+    if contact:
+        contact_sheet(preview, contact)
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:]]
+    contact = None
+    if "--contact" in args:
+        k = args.index("--contact")
+        contact = args[k + 1]
+        del args[k:k + 2]
+    if not args or args[0] not in CHARACTERS:
+        raise SystemExit("kullanım: slice_sprites.py <%s> [--contact out.png]" % "|".join(CHARACTERS))
+    run(args[0], contact)

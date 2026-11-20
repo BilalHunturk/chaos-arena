@@ -1,0 +1,75 @@
+{
+ "scale": 0.217978,
+ "anims": {
+  "idle": [
+   {"file": "idle_0.png", "anchor": [45, 105]},
+   {"file": "idle_1.png", "anchor": [45, 105]},
+   {"file": "idle_2.png", "anchor": [45, 105]},
+   {"file": "idle_3.png", "anchor": [45, 105]}
+  ],
+  "run": [
+   {"file": "run_0.png", "anchor": [47, 104]},
+   {"file": "run_1.png", "anchor": [47, 104]},
+   {"file": "run_2.png", "anchor": [47, 104]},
+   {"file": "run_3.png", "anchor": [47, 104]},
+   {"file": "run_4.png", "anchor": [47, 104]},
+   {"file": "run_5.png", "anchor": [47, 104]},
+   {"file": "run_6.png", "anchor": [47, 104]},
+   {"file": "run_7.png", "anchor": [47, 104]}
+  ],
+  "jump": [
+   {"file": "jump_0.png", "anchor": [45, 109]},
+   {"file": "jump_1.png", "anchor": [45, 109]},
+   {"file": "jump_2.png", "anchor": [45, 109]},
+   {"file": "jump_3.png", "anchor": [45, 109]},
+   {"file": "jump_4.png", "anchor": [45, 109]},
+   {"file": "jump_5.png", "anchor": [45, 109]},
+   {"file": "jump_6.png", "anchor": [45, 109]},
+   {"file": "jump_7.png", "anchor": [45, 109]}
+  ],
+  "fall": [
+   {"file": "fall_0.png", "anchor": [44, 110]},
+   {"file": "fall_1.png", "anchor": [44, 110]},
+   {"file": "fall_2.png", "anchor": [44, 110]},
+   {"file": "fall_3.png", "anchor": [44, 110]}
+  ],
+  "dash": [
+   {"file": "dash_0.png", "anchor": [50, 48]},
+   {"file": "dash_1.png", "anchor": [50, 48]},
+   {"file": "dash_2.png", "anchor": [50, 48]},
+   {"file": "dash_3.png", "anchor": [50, 48]}
+  ],
+  "lunge": [
+   {"file": "lunge_0.png", "anchor": [63, 104]},
+   {"file": "lunge_1.png", "anchor": [63, 104]},
+   {"file": "lunge_2.png", "anchor": [63, 104]},
+   {"file": "lunge_3.png", "anchor": [63, 104]},
+   {"file": "lunge_4.png", "anchor": [63, 104]},
+   {"file": "lunge_5.png", "anchor": [63, 104]}
+  ],
+  "combo1": [
+   {"file": "combo1_0.png", "anchor": [37, 81]},
+   {"file": "combo1_1.png", "anchor": [37, 81]},
+   {"file": "combo1_2.png", "anchor": [37, 81]},
+   {"file": "combo1_3.png", "anchor": [37, 81]},
+   {"file": "combo1_4.png", "anchor": [37, 81]},
+   {"file": "combo1_5.png", "anchor": [37, 81]}
+  ],
+  "combo2": [
+   {"file": "combo2_0.png", "anchor": [48, 86]},
+   {"file": "combo2_1.png", "anchor": [48, 86]},
+   {"file": "combo2_2.png", "anchor": [48, 86]},
+   {"file": "combo2_3.png", "anchor": [48, 86]},
+   {"file": "combo2_4.png", "anchor": [48, 86]},
+   {"file": "combo2_5.png", "anchor": [48, 86]}
+  ],
+  "combo3": [
+   {"file": "combo3_0.png", "anchor": [43, 90]},
+   {"file": "combo3_1.png", "anchor": [43, 90]},
+   {"file": "combo3_2.png", "anchor": [43, 90]},
+   {"file": "combo3_3.png", "anchor": [43, 90]},
+   {"file": "combo3_4.png", "anchor": [43, 90]},
+   {"file": "combo3_5.png", "anchor": [43, 90]}
+  ]
+ }
+}
