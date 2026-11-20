@@ -16,6 +16,8 @@ static func get_rig(char_id: StringName) -> RigDef:
 		match char_id:
 			&"blade":
 				_cache[char_id] = BladeRig.build()
+			&"chain":
+				_cache[char_id] = ChainRig.build()
 			&"earth":
 				_cache[char_id] = EarthRig.build()
 			_:

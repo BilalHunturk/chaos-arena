@@ -163,3 +163,72 @@ func test_blade_lunge_thrusts_forward():
 	var dir: Vector2 = hand * tip - hand.origin
 	assert_true(absf(rad_to_deg(dir.angle())) <= 20.0, "kılıç ileri: %s" % str(dir))
 	assert_true((hand * tip).x >= rig.body_size.x * 2.0, "uç önde: %s" % str(hand * tip))
+
+
+func test_chain_silhouette_bounds():
+	var rig := CharacterRigs.get_rig(&"chain")
+	var box := _rest_box(rig)
+	assert_true(box.size.x >= 16.0 and box.size.x <= 34.0, "genişlik 16–34: %s" % str(box))
+	assert_true(box.size.y >= 50.0 and box.size.y <= 62.0, "yükseklik 50–62: %s" % str(box))
+	assert_near(box.end.y, 0.0, 1.0, "ayak tabanı y=0")
+	var names := {}
+	for b in rig.bones:
+		names[b.name] = b.parent
+	assert_true(names.has(&"hand_b") and names.has(&"mace"), "hand_b ve mace kemikleri")
+	# Zincir: el kemiğinden topuza en az 5 parçalı kemik zinciri
+	var links := 0
+	var n: StringName = names.get(&"mace", &"")
+	while n != &"" and n != &"hand":
+		links += 1
+		n = names.get(n, &"")
+	assert_true(n == &"hand" and links >= 5, "el -> topuz zincir parçası: %d" % links)
+
+
+## Topuzun kemik yereline göre gövde merkezinden en uzak noktası (dünya).
+static func _mace_far(rig: RigDef, xf: Dictionary, center: Vector2) -> Vector2:
+	var far := Vector2.ZERO
+	for p in rig.parts:
+		if p.bone == &"mace":
+			for v in p.points:
+				var d: Vector2 = (xf[&"mace"] as Transform2D) * (v as Vector2) - center
+				if d.length() > far.length():
+					far = d
+	return far
+
+
+## Savurma vuruşunda topuz swing_range'e kadar uzanır ve nişan çevresinde geniş yay süpürür.
+func test_chain_swing_mace_sweeps_range():
+	var rig := CharacterRigs.get_rig(&"chain")
+	var def := CharacterDefs.get_def(&"chain")
+	var reach: float = def.swing_range
+	var half_arc: float = def.swing_arc_deg * 0.5
+	var center := Vector2(0, -rig.body_size.y * 0.5)
+	var clip: AnimClip = rig.clips[&"swing_active"]
+	var far := Vector2.ZERO
+	var min_a := 999.0
+	var max_a := -999.0
+	for i in 21:
+		var d := _mace_far(rig, _bone_xforms(rig, clip.sample(i / 20.0)), center)
+		if d.length() > far.length():
+			far = d
+		var a := rad_to_deg(d.angle())
+		if d.length() >= reach * 0.7 and absf(a) <= half_arc + 15.0:
+			min_a = minf(min_a, a)
+			max_a = maxf(max_a, a)
+	assert_true(far.length() >= reach * 0.88 and far.length() <= reach * 1.1, "topuz menzili %.1f / %.1f" % [far.length(), reach])
+	assert_true(absf(rad_to_deg(far.angle())) <= half_arc, "en uzak an yay içinde: %.0f°" % rad_to_deg(far.angle()))
+	assert_true(max_a - min_a >= 70.0, "yay süpürmesi %.0f..%.0f" % [min_a, max_a])
+	# Beklemede zincir elde toplu: topuz gövdeye yakın
+	var rest := _mace_far(rig, _bone_xforms(rig, rig.clip("idle").sample(0.0)), center)
+	assert_true(rest.length() <= 30.0, "beklemede topuz yakın: %s" % str(rest))
+
+
+## Kanca toparlanmasında zincir eli önde uzanmış, topuz yumrukta (sarılı; fırlayan kancayı dünya görünümü çizer).
+func test_chain_hook_recovery_hand_forward_mace_retracted():
+	var rig := CharacterRigs.get_rig(&"chain")
+	var xf := _bone_xforms(rig, (rig.clips[&"hook_recovery"] as AnimClip).sample(0.3))
+	var hand: Vector2 = (xf[&"hand"] as Transform2D).origin
+	var shoulder: Vector2 = (xf[&"upper_arm_f"] as Transform2D).origin
+	assert_true(hand.x - shoulder.x >= 14.0 and absf(hand.y - shoulder.y) <= 6.0, "el önde uzanmış: %s / %s" % [str(hand), str(shoulder)])
+	var mace: Vector2 = (xf[&"mace"] as Transform2D).origin
+	assert_true(mace.distance_to(hand) <= 4.0, "topuz yumrukta: %s / %s" % [str(mace), str(hand)])
