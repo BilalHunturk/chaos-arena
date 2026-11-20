@@ -9,7 +9,9 @@ const EPS := 0.001
 
 ## pos: kutunun alt-ortası. blockers: ek katı dikdörtgenler (ör. toprak duvarı).
 ## Başlangıçta zaten örtüşülen blocker yok sayılır (içinde kalan çıkabilsin).
-static func move_box(map: MapData, pos: Vector2, size: Vector2, vel: Vector2, dt: float, blockers: Array[Rect2] = []) -> MoveResult:
+## Tek yönlü karo (use_one_way) yalnızca aşağı harekette ve kutunun alt kenarı
+## adım başında karonun üst kenarının üstünde/aynı hizadayken engeller.
+static func move_box(map: MapData, pos: Vector2, size: Vector2, vel: Vector2, dt: float, blockers: Array[Rect2] = [], use_one_way := true) -> MoveResult:
 	var res := MoveResult.new()
 	res.vel = vel
 	var start_rect := _rect(pos, size)
@@ -25,14 +27,14 @@ static func move_box(map: MapData, pos: Vector2, size: Vector2, vel: Vector2, dt
 	var block_y := false
 	for i in steps:
 		if not block_x and step.x != 0.0:
-			var lim = _limit(map, active, pos, pos + Vector2(step.x, 0), size, 0, step.x)
+			var lim = _limit(map, active, pos, pos + Vector2(step.x, 0), size, 0, step.x, use_one_way)
 			if lim == null:
 				pos.x += step.x
 			else:
 				pos.x = lim
 				block_x = true
 		if not block_y and step.y != 0.0:
-			var lim = _limit(map, active, pos, pos + Vector2(0, step.y), size, 1, step.y)
+			var lim = _limit(map, active, pos, pos + Vector2(0, step.y), size, 1, step.y, use_one_way)
 			if lim == null:
 				pos.y += step.y
 			else:
@@ -51,13 +53,25 @@ static func move_box(map: MapData, pos: Vector2, size: Vector2, vel: Vector2, dt
 	if not res.on_floor and res.vel.y >= 0.0:
 		var probe := _rect(pos, size)
 		probe.position.y += 1.0
-		res.on_floor = _hits(map, active, probe)
+		res.on_floor = _hits(map, active, probe) or (use_one_way and map.one_way_floor_under(pos, size))
+	if res.on_floor:
+		res.on_pad = _on_pad(map, pos, size)
 	res.pos = pos
 	return res
 
 
 static func _rect(pos: Vector2, size: Vector2) -> Rect2:
 	return Rect2(pos.x - size.x * 0.5, pos.y - size.y, size.x, size.y)
+
+
+## Kutunun hemen altındaki karolardan biri ped mi?
+static func _on_pad(map: MapData, pos: Vector2, size: Vector2) -> bool:
+	var t := float(Tuning.TILE)
+	var cy := floori((pos.y + 1.0) / t)
+	for cx in range(floori((pos.x - size.x * 0.5) / t), floori((pos.x + size.x * 0.5 - EPS) / t) + 1):
+		if map.tile_at(cx, cy) == MapData.PAD:
+			return true
+	return false
 
 
 static func _hits(map: MapData, blockers: Array[Rect2], r: Rect2) -> bool:
@@ -69,13 +83,23 @@ static func _hits(map: MapData, blockers: Array[Rect2], r: Rect2) -> bool:
 	return false
 
 
+static func _hits_one_way(map: MapData, r: Rect2) -> bool:
+	var t := float(Tuning.TILE)
+	for cy in range(floori(r.position.y / t), floori((r.end.y - EPS) / t) + 1):
+		for cx in range(floori(r.position.x / t), floori((r.end.x - EPS) / t) + 1):
+			if map.is_one_way(cx, cy):
+				return true
+	return false
+
+
 ## `target`'a giderken önde kalan bir engele çarpılıyorsa, o eksende kutunun
 ## durması gereken pos bileşenini döndürür; yoksa null. Yalnızca kutunun
 ## şu anki ön kenarının ilerisindeki engeller sayılır — zaten içinde
 ## bulunulan bir karo kutuyu geri ışınlamaz.
-static func _limit(map: MapData, blockers: Array[Rect2], current: Vector2, target: Vector2, size: Vector2, axis: int, dir: float):
+static func _limit(map: MapData, blockers: Array[Rect2], current: Vector2, target: Vector2, size: Vector2, axis: int, dir: float, use_one_way := true):
 	var r := _rect(target, size)
-	if not _hits(map, blockers, r):
+	var one_way := use_one_way and axis == 1 and dir > 0.0  # tek yönlü karo yalnızca aşağı harekette engeller
+	if not _hits(map, blockers, r) and not (one_way and _hits_one_way(map, r)):
 		return null
 	var cur := _rect(current, size)
 	var front := (cur.end[axis] if dir > 0 else cur.position[axis])
@@ -84,7 +108,7 @@ static func _limit(map: MapData, blockers: Array[Rect2], current: Vector2, targe
 	var t := float(Tuning.TILE)
 	for cy in range(floori(r.position.y / t), floori((r.end.y - EPS) / t) + 1):
 		for cx in range(floori(r.position.x / t), floori((r.end.x - EPS) / t) + 1):
-			if map.is_solid(cx, cy):
+			if map.is_solid(cx, cy) or (one_way and map.is_one_way(cx, cy)):
 				obstacles.append(Rect2(cx * t, cy * t, t, t))
 	for b in blockers:
 		if b.intersects(r):

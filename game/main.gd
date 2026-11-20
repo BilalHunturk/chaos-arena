@@ -2,7 +2,7 @@ extends Node2D
 ## Yerel oynanabilir prototip: oyuncu (id 1, mavi) + üç eğitim kuklası (id 11-13, kırmızı).
 ## F1/F2/F3 karakter değiştirir, R maçı sıfırlar.
 
-const MAP_PATH := "res://maps/arena_01.txt"
+const MAP_PATH := "res://maps/arena_02.txt"
 const PLAYER_ID := 1
 const PLAYER_TEAM := 0
 const DUMMIES := {11: &"chain", 12: &"earth", 13: &"blade"}

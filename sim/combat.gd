@@ -274,12 +274,13 @@ static func _earth_wall(world: World, f: Fighter, aim: Vector2) -> void:
 	world.walls.append({"id": world.new_entity_id(), "team": f.team, "rect": rect, "life": f.def.wall_life, "ignore_ids": ignore})
 
 
-## x sütununda y'den aşağı ilk katı karonun üst kenarı; yoksa y.
+## x sütununda y'den aşağı ilk katı ya da tek yönlü karonun üst kenarı; yoksa y.
+## (Toprak duvarı tek yönlü platformun üstüne de kurulabilsin diye o da zemin sayılır.)
 static func _ground_y(map: MapData, x: float, y: float) -> float:
 	var t := Tuning.TILE
 	var cx := floori(x / t)
 	for cy in range(floori(y / t), map.height):
-		if map.is_solid(cx, cy):
+		if map.tile_at(cx, cy) != MapData.EMPTY:
 			return float(cy * t)
 	return y
 

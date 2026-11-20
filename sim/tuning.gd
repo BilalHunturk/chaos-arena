@@ -15,6 +15,8 @@ const MAX_JUMPS := 2
 const JUMP_BUFFER_TIME := 0.15  ## dash/atılma/kanca çekişi sırasında basılan zıplama bu süre boyunca hatırlanır
 const GROUND_ACCEL := 5000.0
 const AIR_ACCEL := 3000.0
+const DROP_THROUGH_TIME := 0.2  ## aşağı + zıpla ile tek yönlü platformun içinden inme süresi
+const PAD_VELOCITY := 1100.0  ## zıplama pedinin yukarı fırlatma hızı
 
 # Dash
 const DASH_SPEED := 1400.0

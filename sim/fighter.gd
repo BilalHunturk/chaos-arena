@@ -18,6 +18,7 @@ var respawn_timer := 0.0
 var on_floor := false
 var jumps_left := Tuning.MAX_JUMPS
 var jump_buffer := 0.0  ## serbest harekete dönünce uygulanacak bekleyen zıplama
+var drop_timer := 0.0  ## > 0 iken tek yönlü platformların içinden geçilir
 
 var dash_ready := true
 var dash_cd := 0.0
@@ -70,6 +71,7 @@ func spawn_at(p: Vector2) -> void:
 	invuln = Tuning.SPAWN_INVULN
 	jumps_left = Tuning.MAX_JUMPS
 	jump_buffer = 0.0
+	drop_timer = 0.0
 	dash_ready = true
 	dash_cd = 0.0
 	dash_timer = 0.0
@@ -129,6 +131,7 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 	slow_timer = maxf(slow_timer - dt, 0.0)
 	since_dash += dt
 	jump_buffer = maxf(jump_buffer - dt, 0.0)
+	drop_timer = maxf(drop_timer - dt, 0.0)
 	if not dash_ready:
 		dash_cd = maxf(dash_cd - dt, 0.0)
 		if dash_cd <= 0.0:
@@ -182,13 +185,18 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		if absf(input.move.x) <= DEADZONE:
 			target = 0.0
 		vel.x = move_toward(vel.x, target, accel * dt)
-		if (input.jump or jump_buffer > 0.0) and jumps_left > 0:
+		# Tek yönlü platformda aşağı + zıpla: zıplama yok, platformun içinden inilir.
+		var dropping := input.jump and input.move.y > 0.5 and on_floor and map.one_way_floor_under(pos, size())
+		if dropping:
+			drop_timer = Tuning.DROP_THROUGH_TIME
+			jump_buffer = 0.0
+		if not dropping and (input.jump or jump_buffer > 0.0) and jumps_left > 0:
 			vel.y = -Tuning.JUMP_VELOCITY
 			jumps_left -= 1
 			jump_buffer = 0.0
 		vel.y = minf(vel.y + Tuning.GRAVITY * dt, Tuning.MAX_FALL)
 
-	var r := GridPhysics.move_box(map, pos, size(), vel, dt, blockers)
+	var r := GridPhysics.move_box(map, pos, size(), vel, dt, blockers, drop_timer <= 0.0)
 	pos = r.pos
 	vel = r.vel
 	if pull_ended:
@@ -199,6 +207,10 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		jumps_left = Tuning.MAX_JUMPS
 	elif was_on_floor and jumps_left == Tuning.MAX_JUMPS:
 		jumps_left = Tuning.MAX_JUMPS - 1  # yürüyerek düştü: yalnızca hava zıplaması kalır
+	if r.on_pad:
+		vel.y = -Tuning.PAD_VELOCITY
+		jumps_left = Tuning.MAX_JUMPS
+		on_floor = false
 
 
 func _start_dash(move: Vector2) -> void:
