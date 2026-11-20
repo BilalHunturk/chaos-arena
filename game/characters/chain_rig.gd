@@ -306,25 +306,28 @@ static func _add_base_clips(rig: RigDef, def: Dictionary) -> void:
 static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
 	var guard := _with(GUARD, _coil(92.0, 0.0))
 
-	# Savurma — hazırlık: gövde geriye yaslanır, zincir eli omuz arkasına kalkar, zincir arkada yukarı açılır.
-	# Vuruş: kol tepeden öne iner, zincir önde geniş yay çizer; uç geriden gelir (S kıvrımı), topuz swing_range'e
-	# uzanır (önde-yukarıdan göğüs hizasına). Toparlanma: zincir geri teper, halkalar ele toplanır.
-	var s_wind := _with({"lean": -16.0, "hip": Vector2(-2, 1.0), "head": -6.0,
-		"arm": [-128.0, -158.0], "arm_b": [40.0, 10.0],
+	# Savurma — hazırlık: gövde geriye yaslanır, zincir eli omuz arkasına kalkar, kısaltılmış zincir omzun
+	# arkasında sarkar; sonra başın üstünden öne döndürülür ve vuruş yayının üst ucunda (nişanın ~50° üstü) açılır.
+	# Vuruş: kol yukarıdan öne-aşağı iner, topuz swing_range'de vuruş yayını üstten alta (≈ -50°..+40°) süpürür;
+	# uç geriden gelir (yay kıvrımı). Alt uçta topuz bir an zemin hizasının altına inebilir.
+	# Toparlanma: zincir geri teper, halkalar ele toplanır.
+	var s_back := {"lean": -16.0, "hip": Vector2(-2, 1.0), "head": -6.0,
+		"arm": [-115.0, -145.0], "arm_b": [40.0, 10.0],
 		"feet": [Vector2(7, 0), Vector2(-7, 0)],
-		"tail": [-6.0, -14.0], "flap": -6.0}, _whip(-165.0, -215.0))
-	var s_high := _with({"lean": 2.0, "hip": Vector2(1, 1.0), "head": -4.0,
-		"arm": [-62.0, -55.0], "arm_b": [120.0, 140.0],
-		"feet": [Vector2(10, 0), Vector2(-8, 0)],
-		"tail": [14.0, -16.0], "flap": 12.0}, _whip(-56.0, -125.0))
-	var s_out := _with({"lean": 10.0, "hip": Vector2(3, 1.4), "head": 2.0,
-		"arm": [-12.0, -6.0], "arm_b": [150.0, 165.0],
+		"tail": [-6.0, -14.0], "flap": -6.0,
+		"chain": _whip(-190.0, -245.0).chain, "reel": [4.5, 4.5, 4.5, 4.5, 4.5, 4.5, 4.5]}
+	var s_start := _with({"lean": -6.0, "hip": Vector2(0, 1.0), "head": -6.0,
+		"arm": [-62.0, -50.0], "arm_b": [100.0, 120.0],
+		"feet": [Vector2(9, 0), Vector2(-8, 0)],
+		"tail": [6.0, -14.0], "flap": 6.0}, _whip(-27.0, -43.0))
+	var s_mid := _with({"lean": 8.0, "hip": Vector2(3, 1.4), "head": 2.0,
+		"arm": [-14.0, -8.0], "arm_b": [145.0, 160.0],
 		"feet": [Vector2(13, 0), Vector2(-9, 0)],
-		"tail": [30.0, -20.0], "flap": 22.0}, _whip(-8.0, -36.0))
-	var s_end := _with({"lean": 12.0, "hip": Vector2(3, 2.0), "head": 4.0,
-		"arm": [30.0, 28.0], "arm_b": [155.0, 168.0],
-		"feet": [Vector2(13, 0), Vector2(-9, 0)],
-		"tail": [34.0, -16.0], "flap": 26.0}, _whip(22.0, 7.0))
+		"tail": [28.0, -20.0], "flap": 20.0}, _whip(18.0, 4.0))
+	var s_end := _with({"lean": 14.0, "hip": Vector2(4, 2.4), "head": 6.0,
+		"arm": [38.0, 40.0], "arm_b": [155.0, 168.0],
+		"feet": [Vector2(14, 0), Vector2(-9, 0)],
+		"tail": [34.0, -16.0], "flap": 26.0}, _whip(58.0, 44.0))
 	var s_recoil := _with({"lean": 4.0, "hip": Vector2(2, 1.5), "head": 2.0,
 		"arm": [40.0, -15.0], "arm_b": [130.0, 130.0],
 		"feet": [Vector2(12, 0), Vector2(-8, 0)],
@@ -332,11 +335,9 @@ static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
 		_with(_whip(30.0, 215.0, 20.0), {"reel": [8.0, 7.0, 6.0, 5.0, 4.0, 3.5, 3.0]}))
 	var s_settle := _with(guard, {"lean": -2.0, "hip": Vector2(1, 1.0), "arm": [60.0, 0.0], "tail": [12.0, -16.0], "flap": 8.0})
 	s_settle.merge(_coil(70.0, 10.0), true)
-	var s_lift := _with(s_wind, {"lean": -10.0, "hip": Vector2(-1, 1.0), "arm": [-100.0, -125.0], "arm_b": [70.0, 40.0]})
-	s_lift.merge(_with(_whip(150.0, 100.0), {"reel": [6.0, 6.0, 6.0, 6.0, 6.0, 6.0, 6.0]}), true)
 	_attack(rig, "swing", [def.swing_windup, def.swing_active, def.swing_recovery],
-		[_key(0.0, guard), _key(0.35, s_lift, "out"), _key(0.75, s_wind, "inout"), _key(1.0, s_wind)],
-		[_key(0.0, s_wind), _key(0.38, s_high, "in"), _key(0.72, s_out, "linear"), _key(1.0, s_end, "out")],
+		[_key(0.0, guard), _key(0.45, s_back, "out"), _key(1.0, s_start, "in")],
+		[_key(0.0, s_start), _key(0.5, s_mid, "linear"), _key(1.0, s_end, "out")],
 		[_key(0.0, s_end), _key(0.35, s_recoil, "out"), _key(0.7, s_settle, "inout"), _key(1.0, guard, "inout")])
 
 	# Kanca — hazırlık: gövde geriye yaslanır, zincir eli kulak arkasına kurulur; zincir ön kola sarılır

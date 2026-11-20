@@ -217,7 +217,11 @@ func test_chain_swing_mace_sweeps_range():
 			max_a = maxf(max_a, a)
 	assert_true(far.length() >= reach * 0.88 and far.length() <= reach * 1.1, "topuz menzili %.1f / %.1f" % [far.length(), reach])
 	assert_true(absf(rad_to_deg(far.angle())) <= half_arc, "en uzak an yay içinde: %.0f°" % rad_to_deg(far.angle()))
-	assert_true(max_a - min_a >= 70.0, "yay süpürmesi %.0f..%.0f" % [min_a, max_a])
+	assert_true(min_a <= -35.0 and max_a >= 35.0, "yay iki ucu kapsar: %.0f..%.0f" % [min_a, max_a])
+	# Vuruş evresi zaten yayın içinde başlar (zincir gövdenin arkasında gergin değil)
+	var start := _mace_far(rig, _bone_xforms(rig, clip.sample(0.0)), center)
+	assert_true(start.length() >= reach * 0.7 and absf(rad_to_deg(start.angle())) <= half_arc + 10.0,
+		"başlangıç yayda: %.1f px, %.0f°" % [start.length(), rad_to_deg(start.angle())])
 	# Beklemede zincir elde toplu: topuz gövdeye yakın
 	var rest := _mace_far(rig, _bone_xforms(rig, rig.clip("idle").sample(0.0)), center)
 	assert_true(rest.length() <= 30.0, "beklemede topuz yakın: %s" % str(rest))
