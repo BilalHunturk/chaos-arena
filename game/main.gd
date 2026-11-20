@@ -1,6 +1,7 @@
 extends Node2D
 ## Yerel oynanabilir prototip: oyuncu (id 1, mavi) + üç eğitim kuklası (id 11-13, kırmızı).
-## F1/F2/F3 karakter değiştirir, R maçı sıfırlar.
+## F1/F2/F3 karakter değiştirir, R maçı sıfırlar, F4 vuruş alanı katmanını açar/kapar
+## (komut satırı: `-- --hitbox` ile açık başlar).
 
 const MAP_PATH := "res://maps/arena_02.txt"
 const PLAYER_ID := 1
@@ -11,6 +12,7 @@ const CHAR_KEYS := {KEY_F1: &"chain", KEY_F2: &"earth", KEY_F3: &"blade"}
 var world: World
 var interp := RenderInterp.new()
 var keyboard := KeyboardInput.new()
+var background: Background
 var view: WorldView
 var hud: Hud
 var camera: Camera2D
@@ -20,10 +22,14 @@ var player_char: StringName = &"chain"
 func _ready() -> void:
 	Engine.physics_ticks_per_second = Tuning.TICK_RATE  # sim adımı ile fizik tiki aynı kalsın
 	KeyboardInput.ensure_actions()
-	RenderingServer.set_default_clear_color(Color("#12151c"))
+	RenderingServer.set_default_clear_color(Palette.BACKGROUND)
 	camera = Camera2D.new()
 	add_child(camera)
+	background = Background.new()
+	background.camera = camera
+	add_child(background)
 	view = WorldView.new()
+	view.debug_hitboxes = OS.get_cmdline_user_args().has("--hitbox")
 	add_child(view)
 	hud = Hud.new()
 	add_child(hud)
@@ -53,6 +59,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.physical_keycode == KEY_R:
 		_new_match()
+	elif event.physical_keycode == KEY_F4:
+		view.debug_hitboxes = not view.debug_hitboxes
 	elif CHAR_KEYS.has(event.physical_keycode):
 		_switch_character(CHAR_KEYS[event.physical_keycode])
 

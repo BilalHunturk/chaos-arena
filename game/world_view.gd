@@ -5,9 +5,16 @@ extends Node2D
 ## Konumlar RenderInterp'ten gelir (yalnızca görüntü); efektler world.events'ten üretilir.
 ## Çizim sırası: zemin, baz, duvar, bayrak, mermi (kendi _draw) < iskeletler < efektler.
 
-const TEAM_COLORS := [Color("#3b82f6"), Color("#ef4444")]
-const TILE_COLOR := Color("#2b303c")
-const TILE_TOP_COLOR := Color("#434a5c")
+const TILE_TOP_H := 4.0  ## karo üst açık kenar kalınlığı
+const BEAM_H := 8.0  ## tek yönlü platform kirişi kalınlığı
+const ROCK_SPIN := 9.0  ## havadaki taşın dönüş hızı (rad/sn)
+const T_BAR_H := 0.42  ## T bloğunda üst çubuğun yüksekliği (blok yüksekliği oranı)
+const T_STEM_W := 0.46  ## T bloğunda gövdenin genişliği (blok genişliği oranı)
+const DEBUG_BODY := Color(0.1, 0.8, 0.3, 0.8)
+const DEBUG_ATTACK := Color(1.0, 0.2, 0.7, 0.8)
+const DEBUG_ATTACK_FILL := Color(1.0, 0.2, 0.7, 0.14)
+const DEBUG_PROJ := Color(1.0, 0.65, 0.0, 0.85)
+const DEBUG_LINE := 1.0
 const FLASH_TIME := 0.08  ## isabet parlaması (sn)
 const TRAIL_TIME := 0.15  ## dash boyunca silüet izi üretme süresi
 const GHOST_INTERVAL := 0.03
@@ -37,6 +44,7 @@ const SHAKE_DEATH := 10.0
 const SHAKE_DECAY := 40.0  ## piksel/saniye
 
 var alpha := 0.0
+var debug_hitboxes := false  ## F4: vuruş alanı katmanı
 var shake_offset := Vector2.ZERO
 
 var _world: World
@@ -119,18 +127,20 @@ func _add_arc(e: Dictionary) -> void:
 	var src: Fighter = _world.fighters.get(e.source)
 	if src == null:
 		return
-	var reach := 0.0
-	var arc_deg := 0.0
-	if e.kind == &"swing":
-		reach = src.def.swing_range
-		arc_deg = src.def.swing_arc_deg
-	elif e.kind == &"combo":
-		reach = src.def.combo_range + src.size().x * 0.5
-		arc_deg = src.def.combo_arc_deg
-	else:
+	var shape := _melee_shape(src, e.kind)
+	if shape == Vector2.ZERO:
 		return
-	_arcs.append({"pos": src.center(), "dir": e.dir, "range": reach, "half": deg_to_rad(arc_deg) * 0.5,
+	_arcs.append({"pos": src.center(), "dir": e.dir, "range": shape.x, "half": deg_to_rad(shape.y) * 0.5,
 		"flip": -1.0 if (e.dir as Vector2).x < 0.0 else 1.0, "t": ARC_TIME})
+
+
+## Yakın saldırının yayı: (menzil, açı derece); yakın saldırı değilse sıfır.
+func _melee_shape(src: Fighter, kind: StringName) -> Vector2:
+	if kind == &"swing":
+		return Vector2(src.def.swing_range, src.def.swing_arc_deg)
+	if kind == &"combo":
+		return Vector2(src.def.combo_range + src.size().x * 0.5, src.def.combo_arc_deg)
+	return Vector2.ZERO
 
 
 func _add_sparks(pos: Vector2, kind: StringName) -> void:
@@ -257,10 +267,6 @@ func _tick_list(list: Array, delta: float) -> void:
 			list.remove_at(i)
 
 
-func _team_color(team: int) -> Color:
-	return TEAM_COLORS[team]
-
-
 func _draw() -> void:
 	if _world == null:
 		return
@@ -281,38 +287,88 @@ func _draw_tiles() -> void:
 	var y1 := mini(ceili(view_rect.end.y / t), map.height - 1)
 	for cy in range(y0, y1 + 1):
 		for cx in range(x0, x1 + 1):
-			if not map.is_solid(cx, cy):
-				continue
-			draw_rect(Rect2(cx * t, cy * t, t, t), TILE_COLOR)
-			if cy > 0 and not map.is_solid(cx, cy - 1):
-				draw_rect(Rect2(cx * t, cy * t, t, 3.0), TILE_TOP_COLOR)
+			var kind := map.tile_at(cx, cy)
+			if kind == MapData.ONE_WAY:
+				_draw_beam(cx * t, cy * t, t)
+			elif kind == MapData.SOLID or kind == MapData.PAD:
+				_draw_tile(map, cx, cy, t, kind == MapData.PAD)
+
+
+func _draw_tile(map: MapData, cx: int, cy: int, t: float, pad: bool) -> void:
+	var x := cx * t
+	var y := cy * t
+	draw_rect(Rect2(x, y, t, t), Palette.GROUND)
+	# taş derzleri: yatay orta derz + yarım karo kayan dikey derzler (karoya göre deterministik)
+	var line := Palette.GROUND_LINE
+	var half := t * 0.5
+	draw_rect(Rect2(x, y + half - 1.0, t, 1.0), line)
+	var off := 0.0 if (cx + cy) % 2 == 0 else half
+	draw_rect(Rect2(x + off + t * 0.25, y, 1.0, half - 1.0), line)
+	draw_rect(Rect2(x + fposmod(off + half, t) + t * 0.25, y + half, 1.0, half), line)
+	if not map.is_solid(cx, cy - 1):
+		draw_rect(Rect2(x, y, t, TILE_TOP_H), Palette.GROUND_TOP)
+	if pad:  # ped: üstünde açık yukarı ok
+		var m := Vector2(x + half, y + half)
+		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -9), m + Vector2(9, 2), m + Vector2(4, 2),
+			m + Vector2(4, 9), m + Vector2(-4, 9), m + Vector2(-4, 2), m + Vector2(-9, 2)]), Palette.PAD_MARK)
+
+
+## Tek yönlü platform: karonun üstünde ince tahta/taş kiriş ve altında küçük dayanaklar.
+func _draw_beam(x: float, y: float, t: float) -> void:
+	draw_rect(Rect2(x, y, t, BEAM_H), Palette.BEAM)
+	draw_rect(Rect2(x, y, t, 2.0), Palette.BEAM_TOP)
+	draw_rect(Rect2(x + 3.0, y + BEAM_H, 3.0, 4.0), Palette.BEAM)
+	draw_rect(Rect2(x + t - 6.0, y + BEAM_H, 3.0, 4.0), Palette.BEAM)
 
 
 func _draw_bases() -> void:
 	for team in 2:
 		var p := _world.map.base_pos[team]
-		var c := _team_color(team)
-		c.a = 0.18
+		var c := Palette.TEAM_BODY[team]
+		c.a = 0.16
 		draw_circle(p, Tuning.FLAG_PICKUP_RADIUS * 1.6, c)
-		c.a = 0.8
-		draw_rect(Rect2(p.x - 20.0, p.y - 4.0, 40.0, 4.0), c)
+		c.a = 0.85
+		draw_rect(Rect2(p.x - 22.0, p.y - 4.0, 44.0, 4.0), c)
+		draw_rect(Rect2(p.x - 14.0, p.y - 8.0, 28.0, 4.0), Palette.TEAM_ACCENT[team])
 
 
+## Duvar: dikey T blok yığını; arkada koyu çekirdek vuruş kutusunu doldurur, kenar takım renginde.
 func _draw_walls() -> void:
 	for wall in _world.walls:
-		draw_rect(wall.rect, Color("#7a5c3a"))
-		draw_rect(wall.rect, _team_color(wall.team), false, 2.0)
+		var r: Rect2 = wall.rect
+		var team: int = wall.team
+		var stone := Palette.stone(team)
+		draw_rect(r, stone.darkened(0.25))
+		var n := maxi(roundi(r.size.y / r.size.x), 1)
+		var bh := r.size.y / n
+		for i in n:
+			var cell := Rect2(r.position.x, r.position.y + i * bh, r.size.x, bh)
+			draw_colored_polygon(_t_poly(cell.get_center(), cell.size.x - 2.0, cell.size.y - 2.0, 0.0), stone)
+			draw_rect(Rect2(cell.position.x + 1.0, cell.position.y + 1.0, cell.size.x - 2.0, 2.0), Palette.stone_light(team))
+		draw_rect(r, Palette.TEAM_BODY[team], false, 2.0)
+
+
+## T biçimli taş bloğun çokgeni (merkez c, genişlik w, yükseklik h, dönüş rot).
+func _t_poly(c: Vector2, w: float, h: float, rot: float) -> PackedVector2Array:
+	var hw := w * 0.5
+	var hh := h * 0.5
+	var bar := h * T_BAR_H
+	var sw := w * T_STEM_W * 0.5
+	var pts := PackedVector2Array([Vector2(-hw, -hh), Vector2(hw, -hh), Vector2(hw, -hh + bar), Vector2(sw, -hh + bar),
+		Vector2(sw, hh), Vector2(-sw, hh), Vector2(-sw, -hh + bar), Vector2(-hw, -hh + bar)])
+	return Transform2D(rot, c) * pts
 
 
 func _draw_flags() -> void:
 	for flag in _world.ctf.flags:
 		var p := _interp.pos_of("flag%d" % flag.team, alpha)
-		var c := _team_color(flag.team)
 		var top := p - Vector2(0, 48)
-		draw_line(p, top, Color("#d8dce6"), 3.0)
-		draw_colored_polygon(PackedVector2Array([top, top + Vector2(26, 8), top + Vector2(0, 16)]), c)
+		draw_line(p, top, Palette.GROUND_LINE, 3.0)
+		var cloth := PackedVector2Array([top, top + Vector2(26, 8), top + Vector2(0, 16)])
+		draw_colored_polygon(cloth, Palette.TEAM_ACCENT[flag.team])
+		draw_polyline(PackedVector2Array([cloth[0], cloth[1], cloth[2], cloth[0]]), Palette.TEAM_BODY[flag.team], 2.0)
 		if flag.state == FlagState.DROPPED:
-			draw_arc(p - Vector2(0, 24), 22.0, 0.0, TAU, 24, Color(1, 1, 1, 0.5), 2.0)
+			draw_arc(p - Vector2(0, 24), 22.0, 0.0, TAU, 24, Palette.TEAM_BODY[flag.team], 2.0)
 
 
 func _draw_projectiles() -> void:
@@ -320,8 +376,12 @@ func _draw_projectiles() -> void:
 		if p.kind == "hook":
 			continue  # kanca ve zinciri efekt katmanında çizilir
 		var pos := _interp.pos_of("p%d" % p.id, alpha)
-		draw_circle(pos, p.radius, Color("#9a7b57"))
-		draw_arc(pos, p.radius, 0.0, TAU, 16, Color("#5b472d"), 2.0)
+		# taş: küçük, dönen T bloğu (Toprakçı'nın elindeki taşla aynı biçim), takım taş tonunda
+		var team: int = p.team
+		var size: float = p.radius * 2.2
+		var poly := _t_poly(pos, size, size, _time * ROCK_SPIN + p.id)
+		draw_colored_polygon(poly, Palette.stone_light(team))
+		draw_polyline(poly + PackedVector2Array([poly[0]]), Palette.TEAM_BODY[team], 2.0)
 
 
 ## Efekt katmanı (iskeletlerin üstünde): izler, yay, parçalar, kıvılcım, kanca zinciri, can çubukları.
@@ -347,6 +407,40 @@ func _draw_effects() -> void:
 	_draw_hooks()
 	for id in _world.fighters:
 		_draw_fighter_overlay(_world.fighters[id])
+	if debug_hitboxes:
+		_draw_debug()
+
+
+## F4 vuruş alanı katmanı: gövde kutuları, aktif saldırı alanı, mermi yarıçapları, duvar kutuları.
+func _draw_debug() -> void:
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		if not f.alive:
+			continue
+		var feet := _interp.pos_of("f%d" % id, alpha)
+		var s := f.size()
+		var body := Rect2(feet.x - s.x * 0.5, feet.y - s.y, s.x, s.y)
+		_fx.draw_rect(body, DEBUG_BODY, false, DEBUG_LINE)
+		if f.lunging:
+			_fx.draw_rect(body.grow(Tuning.LUNGE_HIT_MARGIN), DEBUG_ATTACK, false, DEBUG_LINE)
+		if f.attack_phase == Combat.PHASE_ACTIVE:
+			var shape := _melee_shape(f, f.attack_kind)
+			if shape != Vector2.ZERO:
+				_draw_debug_sector(body.get_center(), f.attack_aim.angle(), deg_to_rad(shape.y) * 0.5, shape.x)
+	for p in _world.projectiles:
+		_fx.draw_arc(_interp.pos_of("p%d" % p.id, alpha), p.radius, 0.0, TAU, 20, DEBUG_PROJ, DEBUG_LINE)
+	for wall in _world.walls:
+		_fx.draw_rect(wall.rect, DEBUG_PROJ, false, DEBUG_LINE)
+
+
+func _draw_debug_sector(origin: Vector2, mid: float, half: float, reach: float) -> void:
+	var pts := PackedVector2Array([origin])
+	var n := 16
+	for i in n + 1:
+		pts.append(origin + Vector2.from_angle(mid - half + 2.0 * half * i / n) * reach)
+	_fx.draw_colored_polygon(pts, DEBUG_ATTACK_FILL)
+	pts.append(origin)
+	_fx.draw_polyline(pts, DEBUG_ATTACK, DEBUG_LINE)
 
 
 func _draw_spark(s: Dictionary) -> void:
@@ -410,7 +504,8 @@ func _draw_fighter_overlay(f: Fighter) -> void:
 	var feet := _interp.pos_of("f%d" % f.id, alpha)
 	var top := feet.y - f.size().y
 	if f.carrying != -1:
-		_fx.draw_circle(Vector2(feet.x, top - 6.0), 4.0, _team_color(f.carrying))
+		_fx.draw_circle(Vector2(feet.x, top - 6.0), 5.0, Palette.TEAM_BODY[f.carrying])
+		_fx.draw_circle(Vector2(feet.x, top - 6.0), 3.0, Palette.TEAM_ACCENT[f.carrying])
 	# can çubuğu (oyuncununki HUD'da)
 	if f.id != _player_id:
 		var top_left := Vector2(feet.x - BAR_WIDTH * 0.5, top - 16.0)
