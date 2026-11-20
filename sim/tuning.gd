@@ -31,7 +31,8 @@ const CARRIER_DASH_CD_MULT := 1.5
 # Savaş
 const RESPAWN_TIME := 2.0
 const SPAWN_INVULN := 1.0
-const KNOCKBACK := 250.0
+const HIT_SLOW_TIME := 0.2  ## isabet alan dövüşçünün koşusu bu süre yavaşlar (savrulma yok)
+const HIT_SLOW_MULT := 0.7
 const ATTACK_BUFFER_TIME := 0.15  ## saldırı sürerken basılan saldırı bu süre boyunca tamponlanır
 
 # Bayrak kapma

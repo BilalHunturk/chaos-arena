@@ -45,6 +45,7 @@ var buffer_special := false  ## tampondaki basış özel yetenek mi
 
 var pull_vel := Vector2.ZERO
 var pull_timer := 0.0
+var slow_timer := 0.0  ## isabet sonrası koşu yavaşlaması kalan süre
 
 var lunge_timer := 0.0
 var lunge_vel := Vector2.ZERO
@@ -74,6 +75,7 @@ func spawn_at(p: Vector2) -> void:
 	dash_timer = 0.0
 	dash_used_in_air = false
 	pull_timer = 0.0
+	slow_timer = 0.0
 	carrying = -1
 	combo_step = 0
 	combo_timer = 0.0
@@ -112,7 +114,11 @@ func can_be_hit() -> bool:
 
 func run_speed() -> float:
 	var s: float = def.run_speed
-	return s * Tuning.CARRIER_SPEED_MULT if carrying >= 0 else s
+	if carrying >= 0:
+		s *= Tuning.CARRIER_SPEED_MULT
+	if slow_timer > 0.0:
+		s *= Tuning.HIT_SLOW_MULT
+	return s
 
 
 func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: float) -> void:
@@ -120,6 +126,7 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 	if not alive:
 		return
 	invuln = maxf(invuln - dt, 0.0)
+	slow_timer = maxf(slow_timer - dt, 0.0)
 	since_dash += dt
 	jump_buffer = maxf(jump_buffer - dt, 0.0)
 	if not dash_ready:

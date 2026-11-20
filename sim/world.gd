@@ -77,16 +77,16 @@ func step(inputs: Dictionary) -> void:
 	tick += 1
 
 
-func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2) -> void:
+func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2, kind: StringName = &"", hit_pos: Vector2 = Vector2.INF) -> void:
 	if source != null and source.team == target.team:
 		return
 	if not target.can_be_hit():
 		return
 	target.hp = maxi(target.hp - amount, 0)
-	if dir != Vector2.ZERO:
-		target.vel += dir.normalized() * Tuning.KNOCKBACK
+	target.slow_timer = Tuning.HIT_SLOW_TIME
 	var src_id := source.id if source != null else -1
-	events.append({"type": "hit", "target": target.id, "source": src_id, "amount": amount})
+	var pos := hit_pos if hit_pos != Vector2.INF else target.center()
+	events.append({"type": "hit", "target": target.id, "source": src_id, "amount": amount, "pos": pos, "kind": kind})
 	if target.hp <= 0:
 		target.alive = false
 		target.respawn_timer = Tuning.RESPAWN_TIME

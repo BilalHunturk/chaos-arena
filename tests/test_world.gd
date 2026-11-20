@@ -53,14 +53,14 @@ func test_no_friendly_fire():
 	assert_eq(b.hp, 100)
 
 
-func test_damage_knockback_and_hit_event():
+func test_damage_no_knockback_and_hit_event():
 	var w := _world()
 	var a := w.add_fighter(1, 0, &"chain")
 	var c := w.add_fighter(3, 1, &"chain")
 	c.invuln = 0.0
 	w.apply_damage(c, 10, a, Vector2.RIGHT)
 	assert_eq(c.hp, 90)
-	assert_true(c.vel.x > 0, "geri tepme")
+	assert_eq(c.vel.x, 0.0, "savrulma yok")
 	assert_true(_has_event(w, "hit"))
 
 

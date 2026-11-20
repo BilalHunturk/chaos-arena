@@ -128,13 +128,13 @@ static func _enter_active(world: World, f: Fighter) -> void:
 static func _active_tick(world: World, f: Fighter) -> void:
 	match f.attack_kind:
 		&"swing":
-			_melee_hit(world, f, f.def.swing_range, f.def.swing_arc_deg, f.def.swing_damage)
+			_melee_hit(world, f, f.def.swing_range, f.def.swing_arc_deg, f.def.swing_damage, &"swing")
 		&"combo":
 			var damages: Array = f.def.combo_damage
-			_melee_hit(world, f, f.def.combo_range + f.size().x * 0.5, f.def.combo_arc_deg, damages[f.attack_step])
+			_melee_hit(world, f, f.def.combo_range + f.size().x * 0.5, f.def.combo_arc_deg, damages[f.attack_step], &"combo")
 
 
-static func _melee_hit(world: World, f: Fighter, reach: float, arc_deg: float, damage: int) -> void:
+static func _melee_hit(world: World, f: Fighter, reach: float, arc_deg: float, damage: int, kind: StringName) -> void:
 	var half := deg_to_rad(arc_deg) * 0.5
 	var walls := _enemy_wall_rects(world, f.team)
 	for e in _enemies(world, f):
@@ -142,7 +142,7 @@ static func _melee_hit(world: World, f: Fighter, reach: float, arc_deg: float, d
 			continue
 		if _in_arc(f.center(), e.center(), f.attack_aim, reach, half) and not _line_blocked(world, f.center(), e.center(), walls):
 			f.attack_hit_ids.append(e.id)
-			world.apply_damage(e, damage, f, f.attack_aim)
+			world.apply_damage(e, damage, f, f.attack_aim, kind, e.center())
 
 
 static func step_projectiles(world: World, dt: float) -> void:
@@ -292,7 +292,7 @@ static func _check_lunge_hit(world: World, f: Fighter) -> void:
 	var zone := f.rect().grow(Tuning.LUNGE_HIT_MARGIN)
 	for e in _enemies(world, f):
 		if e.can_be_hit() and zone.intersects(e.rect()):
-			world.apply_damage(e, f.def.lunge_damage, f, f.lunge_vel.normalized())
+			world.apply_damage(e, f.def.lunge_damage, f, f.lunge_vel.normalized(), &"lunge", e.center())
 			f.lunge_hit = true
 			f.dash_ready = true
 			f.dash_cd = 0.0
@@ -337,7 +337,7 @@ static func _blocked(world: World, box: Rect2, enemy_walls: Array[Rect2]) -> boo
 static func _hook_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: Rect2, enemy_walls: Array[Rect2]) -> bool:
 	for e in _enemies(world, owner_f):
 		if e.can_be_hit() and e.rect().intersects(box):
-			world.apply_damage(e, p.damage, owner_f, Vector2.ZERO)
+			world.apply_damage(e, p.damage, owner_f, Vector2.ZERO, &"hook", p.pos)
 			if e.alive:
 				_hook_pull_enemy(p, owner_f, e)
 			return true
@@ -350,6 +350,6 @@ static func _hook_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: R
 static func _rock_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: Rect2, enemy_walls: Array[Rect2]) -> bool:
 	for e in _enemies(world, owner_f):
 		if e.can_be_hit() and e.rect().intersects(box):
-			world.apply_damage(e, p.damage, owner_f, p.vel.normalized())
+			world.apply_damage(e, p.damage, owner_f, p.vel.normalized(), &"rock", p.pos)
 			return true
 	return _blocked(world, box, enemy_walls)
