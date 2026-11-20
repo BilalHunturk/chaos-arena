@@ -33,7 +33,7 @@ func test_run_u_follows_distance():
 	f.vel.x = 300.0
 	f.pos.x = 0.0
 	var u0: float = AnimSelect.select(f, 0.0).u
-	f.pos.x = 45.0
+	f.pos.x = 45.0 * Tuning.CHAR_SCALE  # iskelet adımı 90 px × ölçek
 	var u1: float = AnimSelect.select(f, 0.0).u
 	assert_near(u0, 0.0, 0.0001)
 	assert_near(u1, 0.5, 0.0001)
@@ -121,5 +121,5 @@ func test_run_u_uses_visual_x():
 	var f := _f()
 	f.vel.x = 300.0
 	f.pos.x = 0.0
-	var u: float = AnimSelect.select(f, 0.0, 0.0, 45.0).u
+	var u: float = AnimSelect.select(f, 0.0, 0.0, 45.0 * Tuning.CHAR_SCALE).u
 	assert_near(u, 0.5, 0.0001)

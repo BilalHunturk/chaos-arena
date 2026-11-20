@@ -1,6 +1,6 @@
 class_name WorldView
 extends Node2D
-## Dünyayı çizer: zemin/baz/duvar/bayrak/mermi _draw ile, dövüşçüler RigView çocukları olarak,
+## Dünyayı çizer: zemin/baz/duvar/bayrak/mermi _draw ile, dövüşçüler RigView (iskelet) ya da SpriteView (çizim) olarak,
 ## efektler (kanca zinciri, iz, yay, kıvılcım, dağılma) üstteki efekt katmanında.
 ## Konumlar RenderInterp'ten gelir (yalnızca görüntü); efektler world.events'ten üretilir.
 ## Çizim sırası: zemin, baz, duvar, bayrak, mermi (kendi _draw) < iskeletler < efektler.
@@ -35,9 +35,15 @@ const DUST_COLOR := Color("#8a6a48")
 const STONE_COLOR := Color("#6b5238")
 const CHAIN_COLOR := Color("#e8e4d4")
 const CHAIN_BEAD_GAP := 10.0
-const HAND_FALLBACK := Vector2(0, 24.0)  ## iskelet yoksa zincir başlangıcı (ayaktan yukarı)
+const HAND_FALLBACK := Vector2(0, 24.0) * Tuning.CHAR_SCALE  ## iskelet yoksa zincir başlangıcı (ayaktan yukarı)
 const BAR_WIDTH := 32.0
 const RIG_Z := 10
+const DEATH_COPIES := 4  ## çizimli karakterin ölümünde sönen kopya sayısı
+const DEATH_COPY_TIME := 0.5
+const DEATH_COPY_SHRINK := 0.45  ## kopyanın son ölçeği
+const DEATH_COPY_SPEED := 90.0
+const DEATH_COPY_ALPHA := 0.7
+const SPRITE_GHOST_ALPHA := 0.35
 const FX_Z := 100
 const SHAKE_HIT := 3.0
 const SHAKE_DEATH := 10.0
@@ -59,7 +65,8 @@ var _ghosts: Array = []  ## {polys: Array[PackedVector2Array], t}
 var _arcs: Array = []  ## {pos, dir, range, half, flip, t}
 var _sparks: Array = []  ## {pos, vel, kind, len, size, color, t}
 var _pieces: Array = []  ## {pts, pos, vel, rot, spin, color, t}
-var _rigs := {}  ## id -> {char_id, team, rig_view}
+var _copies: Array = []  ## çizim kopyaları {texture, offset, xf, vel, t, life, shrink, alpha}
+var _rigs := {}  ## id -> {char_id, team, kind, rig_view (RigView | SpriteView)}
 var _rig_layer: Node2D
 var _fx: Node2D
 
@@ -86,21 +93,34 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_arcs.clear()
 	_sparks.clear()
 	_pieces.clear()
+	_copies.clear()
 	for id in _rigs:
 		(_rigs[id].rig_view as Node).queue_free()
 	_rigs.clear()
 
 
-## Dövüşçünün iskelet görünümü; karakter/takım değişmişse yeniden kurulur.
-func _rig_for(f: Fighter) -> RigView:
+## Dövüşçünün görünümü (çizimi varsa SpriteView, yoksa RigView); karakter/takım/tür değişmişse yeniden kurulur.
+func _rig_for(f: Fighter) -> Node2D:
 	var cached: Dictionary = _rigs.get(f.id, {})
 	if RigCache.needs_rebuild(cached, f):
 		if not cached.is_empty():
 			(cached.rig_view as Node).queue_free()
-		var view := RigView.new()
-		view.setup(CharacterRigs.get_rig(f.char_id), f.team)
+		var kind := RigCache.view_kind(f.char_id)
+		var view: Node2D
+		if kind == RigCache.KIND_SPRITE:
+			view = SpriteView.new()
+			(view as SpriteView).setup(SpriteSet.for_char(f.char_id), f.team)
+		else:
+			var rv := RigView.new()
+			rv.setup(CharacterRigs.get_rig(f.char_id), f.team)
+			var ring := FootRing.new()  # RigView ölçekli: halka piksel boyutunda kalsın
+			ring.z_index = SpriteView.RING_Z
+			ring.scale = Vector2.ONE / rv.unit_scale
+			ring.setup(f.team, f.size().x)
+			rv.add_child(ring)
+			view = rv
 		_rig_layer.add_child(view)
-		cached = {"char_id": f.char_id, "team": f.team, "rig_view": view}
+		cached = {"char_id": f.char_id, "team": f.team, "kind": kind, "rig_view": view}
 		_rigs[f.id] = cached
 	return cached.rig_view
 
@@ -160,8 +180,10 @@ func _add_sparks(pos: Vector2, kind: StringName) -> void:
 
 
 ## İskeletin dünya uzayındaki çokgen parçaları: [{pts, color}].
-func _snapshot(view: RigView) -> Array:
+func _snapshot(view: Node2D) -> Array:
 	var out: Array = []
+	if not view is RigView:
+		return out
 	_collect_polys(view, out)
 	return out
 
@@ -180,8 +202,11 @@ func _collect_polys(n: Node, out: Array) -> void:
 func _add_scatter(id: int) -> void:
 	if not _rigs.has(id):
 		return
-	var view: RigView = _rigs[id].rig_view
+	var view: Node2D = _rigs[id].rig_view
 	if not view.visible:
+		return
+	if view is SpriteView:
+		_add_death_copies(view)
 		return
 	var center := view.global_position - HAND_FALLBACK
 	for part in _snapshot(view):
@@ -199,6 +224,18 @@ func _add_scatter(id: int) -> void:
 		var vel := (away + Vector2(randf_range(-0.6, 0.6), randf_range(-1.0, 0.0))).normalized() * randf_range(0.4, 1.0) * SCATTER_SPEED
 		_pieces.append({"pts": local, "pos": c, "vel": vel, "rot": 0.0, "spin": randf_range(-SCATTER_SPIN, SCATTER_SPIN),
 			"color": part.color, "t": SCATTER_TIME})
+
+
+## Çizimli karakterin ölümü: çizimin kopyaları küçülüp sönerek dağılır.
+func _add_death_copies(view: SpriteView) -> void:
+	var copy := view.current_copy()
+	if copy.is_empty():
+		return
+	for i in DEATH_COPIES:
+		var vel := Vector2.from_angle(TAU * (float(i) + randf() * 0.5) / DEATH_COPIES) * DEATH_COPY_SPEED * randf_range(0.5, 1.0)
+		vel.y = -absf(vel.y) - 20.0
+		_copies.append({"texture": copy.texture, "offset": copy.offset, "xf": copy.xf, "vel": vel,
+			"t": DEATH_COPY_TIME, "life": DEATH_COPY_TIME, "shrink": DEATH_COPY_SHRINK, "alpha": DEATH_COPY_ALPHA * (1.0 - 0.15 * i)})
 
 
 ## Her çizim karesinde iskeletleri yerleştirir, efekt zamanlayıcılarını ilerletir ve yeniden çizim ister.
@@ -220,10 +257,16 @@ func advance(delta: float) -> void:
 			for part in _snapshot(_rigs[id].rig_view):
 				polys.append(part.pts)
 			_ghosts.append({"polys": polys, "t": GHOST_LIFE})
+			if _rigs[id].rig_view is SpriteView:
+				var copy := (_rigs[id].rig_view as SpriteView).current_copy()
+				if not copy.is_empty():
+					_copies.append({"texture": copy.texture, "offset": copy.offset, "xf": copy.xf, "vel": Vector2.ZERO,
+						"t": GHOST_LIFE, "life": GHOST_LIFE, "shrink": 1.0, "alpha": SPRITE_GHOST_ALPHA})
 		if _trail_timers[id] <= 0.0:
 			_trail_timers.erase(id)
 			_ghost_clock.erase(id)
 	_tick_list(_ghosts, delta)
+	_tick_list(_copies, delta)
 	_tick_list(_arcs, delta)
 	for s in _sparks:
 		s.pos += s.vel * delta
@@ -255,7 +298,11 @@ func _update_rigs() -> void:
 		if not view.visible:
 			continue
 		view.position = feet
-		view.apply(view.rig.clip(sel.name).sample(sel.u), AnimSelect.visual_facing(f))
+		if view is SpriteView:
+			(view as SpriteView).apply(sel.name, sel.u, AnimSelect.visual_facing(f))
+		else:
+			var rv := view as RigView
+			rv.apply(rv.rig.clip(sel.name).sample(sel.u), AnimSelect.visual_facing(f))
 		view.set_flash(_flashes.get(id, 0.0) / FLASH_TIME)
 		var blink := f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0
 		view.modulate.a = 0.55 if blink else 1.0
@@ -397,6 +444,8 @@ func _draw_effects() -> void:
 				_fx.draw_colored_polygon(pts, gc)
 	for arc in _arcs:
 		_draw_arc_trail(arc)
+	for c in _copies:
+		_draw_copy(c)
 	for p in _pieces:
 		var pc: Color = p.color
 		pc.a = clampf(p.t / SCATTER_TIME, 0.0, 1.0)
@@ -410,6 +459,18 @@ func _draw_effects() -> void:
 		_draw_fighter_overlay(_world.fighters[id])
 	if debug_hitboxes:
 		_draw_debug()
+
+
+## Çizim kopyası: konumundan sürüklenir, küçülür, söner.
+func _draw_copy(c: Dictionary) -> void:
+	var k: float = 1.0 - c.t / c.life  # 0..1 ilerleme
+	var xf: Transform2D = c.xf
+	var sc := lerpf(1.0, c.shrink, k)
+	var local := _fx.get_global_transform().affine_inverse() * xf
+	local = Transform2D(local.x * sc, local.y * sc, local.origin + (c.vel as Vector2) * (k * c.life))
+	_fx.draw_set_transform_matrix(local)
+	_fx.draw_texture(c.texture, c.offset, Color(1, 1, 1, c.alpha * (1.0 - k)))
+	_fx.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 ## F4 vuruş alanı katmanı: gövde kutuları, aktif saldırı alanı, mermi yarıçapları, duvar kutuları.
@@ -486,7 +547,7 @@ func _draw_hooks() -> void:
 		var tip := _interp.pos_of("p%d" % p.id, alpha)
 		var from := _interp.pos_of("f%d" % p.owner_id, alpha) - HAND_FALLBACK
 		if _rigs.has(p.owner_id) and (_rigs[p.owner_id].rig_view as Node2D).visible:
-			from = _fx.to_local((_rigs[p.owner_id].rig_view as RigView).bone_global_position(&"hand"))
+			from = _fx.to_local(_rigs[p.owner_id].rig_view.bone_global_position(&"hand"))
 		_fx.draw_line(from, tip, CHAIN_COLOR, 1.5)
 		var length := from.distance_to(tip)
 		var dir := (tip - from) / maxf(length, 0.001)
@@ -499,11 +560,19 @@ func _draw_hooks() -> void:
 		_fx.draw_arc(tip + side * 5.0, 5.0, side.angle() + PI, side.angle() + PI * 2.2, 10, CHAIN_COLOR, 2.5)
 
 
+## Çizimli karakterde görüntü gövde kutusundan uzun olabilir (sarık, kılıç); çubuk/bayrak işareti onun üstüne konur.
+func _visual_height(f: Fighter) -> float:
+	var cached: Dictionary = _rigs.get(f.id, {})
+	if cached.get("rig_view") is SpriteView:
+		return (cached.rig_view as SpriteView).visual_height()
+	return 0.0
+
+
 func _draw_fighter_overlay(f: Fighter) -> void:
 	if not f.alive:
 		return
 	var feet := _interp.pos_of("f%d" % f.id, alpha)
-	var top := feet.y - f.size().y
+	var top := feet.y - maxf(f.size().y, _visual_height(f))
 	if f.carrying != -1:
 		_fx.draw_circle(Vector2(feet.x, top - 6.0), 5.0, Palette.TEAM_BODY[f.carrying])
 		_fx.draw_circle(Vector2(feet.x, top - 6.0), 3.0, Palette.TEAM_ACCENT[f.carrying])

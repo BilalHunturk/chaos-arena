@@ -1,13 +1,14 @@
 class_name RigView
 extends Node2D
 ## RigDef'i Node2D (kemik) + Polygon2D (parça) ağacı olarak gösterir.
-## Konum = bone "pos" + poz "off", dönüş = poz "rot". facing = -1 → yatay ayna (scale.x = -1).
+## Konum = bone "pos" + poz "off", dönüş = poz "rot". facing = -1 → yatay ayna (scale.x = -1). Ölçek: unit_scale.
 
 var rig: RigDef
 var _bone_nodes := {}  ## StringName -> Node2D
 var _bone_rest := {}  ## StringName -> Vector2
 var _polys: Array = []  ## {"node": Polygon2D, "kind": String, "base": Color}
 var _team := 0
+var unit_scale := Tuning.CHAR_SCALE  ## iskelet ölçeksiz yerel uzayda; görüntüde bununla büyür (önizleme 1.0 verebilir)
 
 
 func setup(p_rig: RigDef, team: int) -> void:
@@ -47,7 +48,7 @@ func _color_for(kind: String) -> Color:
 
 ## pose: AnimClip.sample çıktısı. Poz'da olmayan kemik dinlenme konumuna döner.
 func apply(pose: Dictionary, facing: int) -> void:
-	scale.x = -1.0 if facing < 0 else 1.0
+	scale = Vector2(-1.0 if facing < 0 else 1.0, 1.0) * unit_scale
 	for n in _bone_nodes:
 		var node: Node2D = _bone_nodes[n]
 		if pose.has(n):

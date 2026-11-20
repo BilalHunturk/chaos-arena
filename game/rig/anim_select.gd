@@ -43,7 +43,7 @@ static func select(f: Fighter, time: float, alpha := 0.0, visual_x := NAN) -> Di
 			return {"name": "jump", "u": clampf(1.0 + f.vel.y / Tuning.JUMP_VELOCITY, 0.0, 1.0)}
 		return {"name": "fall", "u": clampf(f.vel.y / Tuning.MAX_FALL, 0.0, 1.0)}
 	if absf(f.vel.x) > MOVE_THRESHOLD:
-		var stride := CharacterRigs.get_rig(f.char_id).run_stride
+		var stride := CharacterRigs.get_rig(f.char_id).run_stride * Tuning.CHAR_SCALE  # iskelet ölçeksiz; yol ölçekli
 		if stride <= 0.0:
 			stride = DEFAULT_STRIDE
 		var x := f.pos.x if is_nan(visual_x) else visual_x

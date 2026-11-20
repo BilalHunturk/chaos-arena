@@ -5,6 +5,7 @@ extends RefCounted
 
 const TEAM_BODY: Array[Color] = [Color("#2f4f8f"), Color("#8f2f3a")]
 const TEAM_ACCENT: Array[Color] = [Color("#7fb2ff"), Color("#ff9aa6")]
+const TEAM_SCARF: Array[Color] = [Color("#2a68e8"), Color("#e0303c")]  ## çizimli karakterlerde şalın takım rengi (doygun)
 const LIGHT := Color("#f3ead2")  ## silah/parıltı gibi takımdan bağımsız açık renk
 const FLASH := Color("#fff6e0")  ## isabet parlaması hedef rengi
 

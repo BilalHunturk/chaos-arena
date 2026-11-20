@@ -1,0 +1,59 @@
+extends TestCase
+## SpriteSet kare eşlemesi (saf, ekransız) ve kare kümesi yükleme.
+
+const COUNTS := {"idle": 4, "run": 8, "jump": 8, "fall": 4, "dash": 4,
+	"combo1": 6, "combo2": 6, "combo3": 6, "lunge": 6}
+
+
+func _m(clip: String, u: float) -> String:
+	var r := SpriteSet.map_frame(clip, u, COUNTS)
+	return "%s:%d" % [r.anim, r.index]
+
+
+func test_frame_mapping():
+	# döngü klipleri doğrudan
+	assert_eq(_m("idle", 0.0), "idle:0")
+	assert_eq(_m("idle", 0.99), "idle:3")
+	assert_eq(_m("run", 0.5), "run:4")
+	assert_eq(_m("run", 1.0), "run:7", "u=1 son kareye kırpılır")
+	assert_eq(_m("fall", 0.3), "fall:1")
+	assert_eq(_m("dash", 0.0), "dash:0")
+	assert_eq(_m("dash", 0.8), "dash:3")
+	# zıplama yükselişi: jump kareleri 1–4
+	assert_eq(_m("jump", 0.0), "jump:1")
+	assert_eq(_m("jump", 0.3), "jump:2")
+	assert_eq(_m("jump", 0.6), "jump:3")
+	assert_eq(_m("jump", 1.0), "jump:4")
+	# saldırılar: 6 kare, evre başına iki
+	for anim in ["combo1", "combo2", "combo3", "lunge"]:
+		assert_eq(_m(anim + "_windup", 0.0), "%s:0" % anim)
+		assert_eq(_m(anim + "_windup", 0.9), "%s:1" % anim)
+		assert_eq(_m(anim + "_active", 0.2), "%s:2" % anim)
+		assert_eq(_m(anim + "_active", 0.7), "%s:3" % anim)
+		assert_eq(_m(anim + "_recovery", 0.1), "%s:4" % anim)
+		assert_eq(_m(anim + "_recovery", 1.0), "%s:5" % anim)
+	# u aralık dışı kırpılır
+	assert_eq(_m("combo2_active", 5.0), "combo2:3")
+	assert_eq(_m("run", -1.0), "run:0")
+
+
+func test_unknown_falls_back_idle():
+	assert_eq(_m("swing_windup", 0.5), "idle:2", "çizimi olmayan saldırı")
+	assert_eq(_m("hook_active", 0.0), "idle:0")
+	assert_eq(_m("zzz", 0.0), "idle:0")
+	assert_eq(_m("", 0.0), "idle:0", "ölü/boş ad")
+	assert_eq(_m("combo4_windup", 0.0), "idle:0", "kare sayısı bilinmeyen saldırı")
+	var r := SpriteSet.map_frame("run", 0.5, {})
+	assert_eq(r.index, 0, "boş küme güvenli")
+
+
+func test_blade_set_loads_and_frames_resolve():
+	assert_true(SpriteSet.exists(&"blade"))
+	assert_true(not SpriteSet.exists(&"chain"))
+	assert_true(SpriteSet.for_char(&"chain") == null)
+	var s := SpriteSet.for_char(&"blade")
+	assert_true(s != null)
+	for clip in ["idle", "run", "jump", "fall", "dash", "combo3_recovery", "lunge_active", "swing_windup"]:
+		var f := s.frame_for(clip, 0.5)
+		assert_true(f.texture != null, clip)
+	assert_true(RigCache.view_kind(&"blade") == RigCache.KIND_SPRITE and RigCache.view_kind(&"earth") == RigCache.KIND_RIG)

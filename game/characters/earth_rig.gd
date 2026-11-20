@@ -150,7 +150,7 @@ static func _add_base_clips(rig: RigDef, def: Dictionary) -> void:
 		"feet": [Vector2(-10, -4), Vector2(10, 0)]})
 	var pass_b := _with(pass_a, {"arm": [55.0, 15.0], "arm_b": [145.0, 155.0],
 		"feet": [Vector2(-3, -7), Vector2(0, 0)]})
-	rig.clips[&"run"] = _clip(RUN_STRIDE / def.run_speed, true, [_key(0.0, run_a, "linear"),
+	rig.clips[&"run"] = _clip(RUN_STRIDE / (def.run_speed / Tuning.CHAR_SCALE), true, [_key(0.0, run_a, "linear"),
 		_key(0.25, pass_a, "linear"), _key(0.5, run_b, "linear"), _key(0.75, pass_b, "linear"), _key(1.0, run_a, "linear")])
 
 	# Zıplama: u 0 = ağır itiş (bacaklar gergin, kollar yukarı savrulur), 1 = tepe (dizler toplanmış)

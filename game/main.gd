@@ -1,7 +1,7 @@
 extends Node2D
 ## Yerel oynanabilir prototip: oyuncu (id 1, mavi) + üç eğitim kuklası (id 11-13, kırmızı).
 ## F1/F2/F3 karakter değiştirir, R maçı sıfırlar, F4 vuruş alanı katmanını açar/kapar
-## (komut satırı: `-- --hitbox` ile açık başlar).
+## (komut satırı: `-- --hitbox` ile açık başlar; `-- --char=blade` oyuncu karakteriyle başlar).
 
 const MAP_PATH := "res://maps/arena_02.txt"
 const PLAYER_ID := 1
@@ -28,6 +28,9 @@ func _ready() -> void:
 	background = Background.new()
 	background.camera = camera
 	add_child(background)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--char=") and CharacterDefs.IDS.has(StringName(a.substr(7))):
+			player_char = StringName(a.substr(7))
 	view = WorldView.new()
 	view.debug_hitboxes = OS.get_cmdline_user_args().has("--hitbox")
 	add_child(view)

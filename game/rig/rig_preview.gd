@@ -72,6 +72,7 @@ func _add_cell(rig: RigDef, team: int, origin: Vector2, width: float, text: Stri
 	add_child(ground)
 	var view := RigView.new()
 	view.setup(rig, team)
+	view.unit_scale = 1.0  # önizleme ızgarası ölçeksiz iskelet boyutuna göre
 	view.position = origin
 	add_child(view)
 	var label := Label.new()
