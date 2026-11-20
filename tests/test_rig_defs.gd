@@ -98,6 +98,34 @@ func test_blade_silhouette_bounds():
 	assert_true(box.position.y >= -58.5, "başlık en fazla -58: %s" % str(box))
 
 
+func test_earth_silhouette_bounds():
+	var rig := CharacterRigs.get_rig(&"earth")
+	var box := _rest_box(rig)
+	assert_true(box.size.x >= 34.0 and box.size.x <= 56.0, "genişlik 34–56: %s" % str(box))
+	assert_true(box.size.y >= 40.0 and box.size.y <= 54.0, "yükseklik 40–54: %s" % str(box))
+	assert_near(box.end.y, 0.0, 1.0, "ayak tabanı y=0")
+	var has_hand_b := false
+	for b in rig.bones:
+		has_hand_b = has_hand_b or b.name == &"hand_b"
+	assert_true(has_hand_b, "hand_b kemiği")
+
+
+## Dinlenme pozunda tüm parça noktalarının sınır kutusu.
+static func _rest_box(rig: RigDef) -> Rect2:
+	var xf := _bone_xforms(rig, {})
+	var box := Rect2()
+	var first := true
+	for p in rig.parts:
+		for v in p.points:
+			var g: Vector2 = (xf[p.bone] as Transform2D) * (v as Vector2)
+			if first:
+				box = Rect2(g, Vector2.ZERO)
+				first = false
+			else:
+				box = box.expand(g)
+	return box
+
+
 ## Kombo vuruş anında kılıç ucu isabet yayını süpürür: menzile uzanır, en uzak an yay içinde, yayda açısı değişir.
 func test_blade_combo_tip_sweeps_hit_arc():
 	var rig := CharacterRigs.get_rig(&"blade")
