@@ -17,7 +17,11 @@ const _EPS := 0.00001  ## süre karşılaştırmalarında kayan nokta payı
 static func handle_input(world: World, f: Fighter, input: InputFrame, dt: float) -> void:
 	f.attack_cd = maxf(f.attack_cd - dt, 0.0)
 	f.special_cd = maxf(f.special_cd - dt, 0.0)
-	f.attack_buffer = maxf(f.attack_buffer - dt, 0.0)
+	# Tampon yalnızca basılan yetenek hazırken (evre yok, bekleme 0) eriyip biter; bekleme süresince
+	# ve saldırı sürerken tutulur: bekleme bitince tetiklenir, o andan ATTACK_BUFFER_TIME sonra söner.
+	var buffered_cd := f.special_cd if f.buffer_special else f.attack_cd
+	if f.attack_phase == PHASE_NONE and buffered_cd <= 0.0:
+		f.attack_buffer = maxf(f.attack_buffer - dt, 0.0)
 	# Kombo penceresi yalnızca toparlanma bittikten sonra sayılır.
 	if f.combo_timer > 0.0 and f.attack_phase == PHASE_NONE:
 		f.combo_timer -= dt
@@ -50,6 +54,10 @@ static func handle_input(world: World, f: Fighter, input: InputFrame, dt: float)
 			&"chain": _start_attack(world, f, &"hook", aim)
 			&"earth": _start_attack(world, f, &"wall", aim)
 			&"blade": _start_attack(world, f, &"lunge", aim)
+	elif input.attack or input.special:
+		# Yetenek beklemede: basış tamponlanır, bekleme bitince tetiklenir.
+		f.attack_buffer = Tuning.ATTACK_BUFFER_TIME
+		f.buffer_special = not input.attack
 
 
 static func phase_duration(f: Fighter, kind: StringName, phase: int) -> float:

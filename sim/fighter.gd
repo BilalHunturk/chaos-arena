@@ -65,6 +65,7 @@ func _init(p_id: int, p_team: int, p_char_id: StringName) -> void:
 func spawn_at(p: Vector2) -> void:
 	pos = p
 	vel = Vector2.ZERO
+	facing = 1 if team == 0 else -1
 	hp = def.hp
 	alive = true
 	respawn_timer = 0.0

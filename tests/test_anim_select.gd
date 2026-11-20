@@ -84,3 +84,42 @@ func test_dead_returns_empty():
 	f.alive = false
 	var s := AnimSelect.select(f, 1.0)
 	assert_eq(s.name, "")
+
+
+func test_visual_facing_follows_attack_aim():
+	var f := _f()
+	f.facing = 1
+	assert_eq(AnimSelect.visual_facing(f), 1, "saldırı yok: facing")
+	f.attack_phase = Combat.PHASE_WINDUP
+	f.attack_aim = Vector2(-1, 0)
+	assert_eq(AnimSelect.visual_facing(f), -1, "arkaya nişan: çevrilir")
+	f.attack_aim = Vector2(0.01, -1)
+	assert_eq(AnimSelect.visual_facing(f), 1, "dikey nişan: facing")
+	f.attack_phase = Combat.PHASE_NONE
+	f.attack_aim = Vector2(-1, 0)
+	assert_eq(AnimSelect.visual_facing(f), 1, "saldırı bitti: facing")
+	f.lunging = true
+	assert_eq(AnimSelect.visual_facing(f), -1, "atılma sırasında nişan yönü")
+
+
+func test_attack_u_interpolates_with_alpha():
+	var f := _f()
+	f.attack_kind = &"combo"
+	f.attack_step = 0
+	f.attack_phase = Combat.PHASE_WINDUP
+	var dur := Combat.phase_duration(f, &"combo", Combat.PHASE_WINDUP)
+	f.attack_t = dur * 0.25
+	var u0: float = AnimSelect.select(f, 0.0, 0.0).u
+	assert_near(u0, 0.25, 0.0001, "alpha 0 = eski sonuç")
+	var u1: float = AnimSelect.select(f, 0.0, 0.5).u
+	assert_near(u1, 0.25 + 0.5 * DT / dur, 0.0001, "alpha yarım adım ilerletir")
+	f.attack_t = dur
+	assert_near(AnimSelect.select(f, 0.0, 1.0).u, 1.0, 0.0001, "1'e kırpılır")
+
+
+func test_run_u_uses_visual_x():
+	var f := _f()
+	f.vel.x = 300.0
+	f.pos.x = 0.0
+	var u: float = AnimSelect.select(f, 0.0, 0.0, 45.0).u
+	assert_near(u, 0.5, 0.0001)

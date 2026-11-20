@@ -207,8 +207,14 @@ func test_chain_swing_mace_sweeps_range():
 	var far := Vector2.ZERO
 	var min_a := 999.0
 	var max_a := -999.0
+	var lowest := -999.0  ## topuzun en alçak noktası (y aşağı +; zemin = 0)
 	for i in 21:
-		var d := _mace_far(rig, _bone_xforms(rig, clip.sample(i / 20.0)), center)
+		var xf := _bone_xforms(rig, clip.sample(i / 20.0))
+		for p in rig.parts:
+			if p.bone == &"mace":
+				for v in p.points:
+					lowest = maxf(lowest, ((xf[&"mace"] as Transform2D) * (v as Vector2)).y)
+		var d := _mace_far(rig, xf, center)
 		if d.length() > far.length():
 			far = d
 		var a := rad_to_deg(d.angle())
@@ -218,6 +224,9 @@ func test_chain_swing_mace_sweeps_range():
 	assert_true(far.length() >= reach * 0.88 and far.length() <= reach * 1.1, "topuz menzili %.1f / %.1f" % [far.length(), reach])
 	assert_true(absf(rad_to_deg(far.angle())) <= half_arc, "en uzak an yay içinde: %.0f°" % rad_to_deg(far.angle()))
 	assert_true(min_a <= -35.0 and max_a >= 35.0, "yay iki ucu kapsar: %.0f..%.0f" % [min_a, max_a])
+	# Yay ucu (+35°) gövde merkezinden (y=-24) >= 0.7*menzilde ölçüldüğü için alt sınır geometrik olarak
+	# ~+20 px'tir; önceki ~+37'den aşağı çekildi, 26 px üstü gerileme sayılır.
+	assert_true(lowest <= 26.0, "topuz zeminin en fazla 26 px altına iner: %.1f" % lowest)
 	# Vuruş evresi zaten yayın içinde başlar (zincir gövdenin arkasında gergin değil)
 	var start := _mace_far(rig, _bone_xforms(rig, clip.sample(0.0)), center)
 	assert_true(start.length() >= reach * 0.7 and absf(rad_to_deg(start.angle())) <= half_arc + 10.0,

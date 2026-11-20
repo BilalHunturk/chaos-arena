@@ -327,7 +327,8 @@ static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
 	var s_end := _with({"lean": 14.0, "hip": Vector2(4, 2.4), "head": 6.0,
 		"arm": [38.0, 40.0], "arm_b": [155.0, 168.0],
 		"feet": [Vector2(14, 0), Vector2(-9, 0)],
-		"tail": [34.0, -16.0], "flap": 26.0}, _whip(58.0, 44.0))
+		"tail": [34.0, -16.0], "flap": 26.0},
+		_with(_whip(60.0, 46.0), {"reel": [6.6, 6.6, 6.6, 6.6, 6.6, 6.6, 6.6]}))
 	var s_recoil := _with({"lean": 4.0, "hip": Vector2(2, 1.5), "head": 2.0,
 		"arm": [40.0, -15.0], "arm_b": [130.0, 130.0],
 		"feet": [Vector2(12, 0), Vector2(-8, 0)],

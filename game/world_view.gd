@@ -249,12 +249,13 @@ func _update_rigs() -> void:
 	for id in _world.fighters:
 		var f: Fighter = _world.fighters[id]
 		var view := _rig_for(f)
-		var sel := AnimSelect.select(f, _time + id * 0.37)
+		var feet := _interp.pos_of("f%d" % id, alpha)
+		var sel := AnimSelect.select(f, _time + id * 0.37, alpha, feet.x)
 		view.visible = sel.name != ""
 		if not view.visible:
 			continue
-		view.position = _interp.pos_of("f%d" % id, alpha)
-		view.apply(view.rig.clip(sel.name).sample(sel.u), f.facing)
+		view.position = feet
+		view.apply(view.rig.clip(sel.name).sample(sel.u), AnimSelect.visual_facing(f))
 		view.set_flash(_flashes.get(id, 0.0) / FLASH_TIME)
 		var blink := f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0
 		view.modulate.a = 0.55 if blink else 1.0

@@ -120,3 +120,124 @@ func test_attack_events():
 		if _has_event("attack"):
 			saw = true
 	assert_true(saw, "attack vuruş anında")
+
+
+## Girdi vermeden/vererek saniye ilerletir; attack_start olaylarının zamanlarını (sn) döndürür.
+func _start_times(seconds: float, inputs_at := {}) -> Array:
+	var times: Array = []
+	var n := ticks(seconds)
+	for i in n:
+		w.step({1: inputs_at[i]} if inputs_at.has(i) else {})
+		for e in w.events:
+			if e.type == "attack_start":
+				times.append(float(i) * DT)
+	return times
+
+
+func test_buffer_chain_swing_fires_when_cooldown_ends():
+	make_world()
+	put(1, 0, &"chain", 400)
+	var swing_cd: float = CharacterDefs.get_def(&"chain").swing_cd
+	var inputs := {0: press(true, false, Vector2.RIGHT), ticks(0.25): press(true, false, Vector2.RIGHT)}
+	var t := _start_times(1.0, inputs)
+	assert_eq(t.size(), 2, "toparlanmada basılan savurma tamponlandı ve bir kez tetiklendi")
+	if t.size() == 2:
+		assert_true(t[1] >= swing_cd - DT * 1.5 and t[1] <= swing_cd + DT * 2.5, "bekleme bitince tetiklendi: %.3f" % t[1])
+
+
+func test_buffer_rock_pressed_before_cooldown_end_fires_at_end():
+	make_world()
+	put(1, 0, &"earth", 300)
+	var rock_cd: float = CharacterDefs.get_def(&"earth").rock_cd
+	var inputs := {0: press(true, false, Vector2.RIGHT), ticks(rock_cd - 0.1): press(true, false, Vector2.RIGHT)}
+	var t := _start_times(1.0, inputs)
+	assert_eq(t.size(), 2, "bekleme bitmeden basılan taş tamponlandı")
+	if t.size() == 2:
+		assert_true(t[1] >= rock_cd - DT * 1.5 and t[1] <= rock_cd + DT * 2.5, "bekleme bitince tetiklendi: %.3f" % t[1])
+
+
+func test_buffer_does_not_fire_twice():
+	make_world()
+	put(1, 0, &"chain", 400)
+	var inputs := {0: press(true, false, Vector2.RIGHT), 1: press(true, false, Vector2.RIGHT)}
+	var t := _start_times(1.5, inputs)
+	assert_eq(t.size(), 2, "tek tampon, tek ek saldırı")
+
+
+func test_respawn_resets_facing_by_team():
+	make_world()
+	var a := put(1, 0, &"blade", 400)
+	var b := put(2, 1, &"blade", 800)
+	a.facing = -1
+	b.facing = 1
+	a.spawn_at(Vector2(100, FLOOR_Y))
+	b.spawn_at(Vector2(900, FLOOR_Y))
+	assert_eq(a.facing, 1, "takım 0 sağa bakar")
+	assert_eq(b.facing, -1, "takım 1 sola bakar")
+
+
+func _kill_and_respawn(a: Fighter, foe: Fighter) -> void:
+	w.apply_damage(a, 999, foe, Vector2.ZERO)
+	assert_true(not a.alive)
+	assert_eq(a.attack_phase, Combat.PHASE_NONE, "ölüm saldırıyı iptal etti")
+	a.spawn_at(Vector2(400, FLOOR_Y))
+	a.invuln = 0.0
+	a.on_floor = true
+
+
+func test_death_during_active_cancels_and_next_life_attacks():
+	make_world()
+	var a := put(1, 0, &"blade", 400)
+	var foe := put(3, 1, &"chain", 900)
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.07)
+	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE)
+	_kill_and_respawn(a, foe)
+	foe.pos = Vector2(450, FLOOR_Y)
+	foe.vel = Vector2.ZERO
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.2)
+	assert_eq(foe.hp, 90, "sonraki hayat saldırabildi")
+
+
+func test_death_during_recovery_cancels_and_next_life_attacks():
+	make_world()
+	var a := put(1, 0, &"blade", 400)
+	var foe := put(3, 1, &"chain", 900)
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.17)
+	assert_eq(a.attack_phase, Combat.PHASE_RECOVERY)
+	_kill_and_respawn(a, foe)
+	foe.pos = Vector2(450, FLOOR_Y)
+	foe.vel = Vector2.ZERO
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.1)
+	assert_eq(foe.hp, 90, "sonraki hayat saldırabildi")
+
+
+func test_dash_during_active_does_not_cancel_attack():
+	make_world()
+	var a := put(1, 0, &"blade", 400)
+	var e := put(3, 1, &"chain", 900)
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.07)
+	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE)
+	w.step({1: press(false, false, Vector2.ZERO, Vector2.ZERO, true)})
+	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE, "vuruş anında dash iptal etmez")
+	e.pos = Vector2(a.pos.x + 40.0, FLOOR_Y)
+	e.vel = Vector2.ZERO
+	run(0.05)
+	assert_eq(e.hp, 90, "saldırı dash sırasında yine isabet etti")
+
+
+func test_dash_during_recovery_cancels_and_clears_hit_ids():
+	make_world()
+	var a := put(1, 0, &"blade", 400)
+	var e := put(3, 1, &"chain", 450)
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.17)
+	assert_eq(a.attack_phase, Combat.PHASE_RECOVERY)
+	assert_true(a.attack_hit_ids.size() > 0, "vuruş kaydı var")
+	w.step({1: press(false, false, Vector2.ZERO, Vector2(-1, 0), true)})
+	assert_eq(a.attack_phase, Combat.PHASE_NONE)
+	assert_eq(a.attack_hit_ids.size(), 0, "vuruş listesi temizlendi")
