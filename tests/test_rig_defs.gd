@@ -29,3 +29,26 @@ func test_validate_reports_errors():
 		{"bone": &"root", "points": PackedVector2Array(), "color": "body", "z": 0}]
 	var errs := rig.validate()
 	assert_true(errs.size() >= 4, "ebeveyn, kemik, boş çokgen, eksik klipler: %s" % str(errs))
+
+
+func test_hand_bone_required():
+	for id in CharacterDefs.IDS:
+		var has_hand := false
+		for b in CharacterRigs.get_rig(id).bones:
+			has_hand = has_hand or b.name == &"hand"
+		assert_true(has_hand, "%s hand kemiği" % id)
+	var rig := PlaceholderRig.build(Vector2(20, 48), ["swing", "hook"] as Array[String])
+	assert_eq(rig.validate(), [] as Array[String])
+	rig.bones = rig.bones.filter(func(b): return b.name != &"hand")
+	rig.parts = rig.parts.filter(func(p): return p.bone != &"hand")
+	var errs := rig.validate()
+	assert_true(errs.any(func(e): return "hand" in e), "hand yoksa hata: %s" % str(errs))
+
+
+func test_view_unknown_bone_does_not_error():
+	var view := RigView.new()
+	view.setup(CharacterRigs.get_rig(&"blade"), 0)
+	view.position = Vector2(50, 60)
+	assert_vec_near(view.bone_global_position(&"yok"), Vector2(50, 60), 0.001)
+	assert_true(view.bone_global_position(&"hand") != Vector2(50, 60))
+	view.free()

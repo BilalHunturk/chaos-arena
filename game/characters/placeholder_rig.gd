@@ -30,7 +30,7 @@ static func build(body_size: Vector2, attack_anims: Array[String]) -> RigDef:
 		var zs := -2 if s == "b" else 2
 		_bone(rig, StringName("upper_arm_" + s), &"torso", Vector2(0, -torso_len + limb * 0.6), zs)
 		_bone(rig, StringName("lower_arm_" + s), StringName("upper_arm_" + s), Vector2(0, upper), 0)
-		_bone(rig, StringName("hand_" + s), StringName("lower_arm_" + s), Vector2(0, lower), 0)
+		_bone(rig, (&"hand" if s == "f" else &"hand_b"), StringName("lower_arm_" + s), Vector2(0, lower), 0)
 		_bone(rig, StringName("upper_leg_" + s), &"root", Vector2(0, hip_y), -1 if s == "b" else 1)
 		_bone(rig, StringName("lower_leg_" + s), StringName("upper_leg_" + s), Vector2(0, thigh), 0)
 
@@ -42,7 +42,7 @@ static func build(body_size: Vector2, attack_anims: Array[String]) -> RigDef:
 	for s in ["b", "f"]:
 		_part(rig, StringName("upper_arm_" + s), _box(-limb * 0.5, 0, limb * 0.5, upper), "body", 0)
 		_part(rig, StringName("lower_arm_" + s), _box(-limb * 0.45, 0, limb * 0.45, lower), "accent", 0)
-		_part(rig, StringName("hand_" + s), _box(-limb * 0.5, 0, limb * 0.5, limb * 0.7), "light", 0)
+		_part(rig, (&"hand" if s == "f" else &"hand_b"), _box(-limb * 0.5, 0, limb * 0.5, limb * 0.7), "light", 0)
 		_part(rig, StringName("upper_leg_" + s), _box(-limb * 0.55, 0, limb * 0.55, thigh), "body", 0)
 		_part(rig, StringName("lower_leg_" + s), _box(-limb * 0.5, 0, limb * 0.5, shin), "body", 0)
 		_part(rig, StringName("lower_leg_" + s), _box(-limb * 0.5, shin - limb * 0.5, limb * 1.2, shin), "accent", 1)  # ayak

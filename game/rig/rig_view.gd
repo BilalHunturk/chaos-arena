@@ -69,4 +69,6 @@ func set_flash(k: float) -> void:
 
 
 func bone_global_position(bone: StringName) -> Vector2:
+	if not _bone_nodes.has(bone):
+		return global_position
 	return (_bone_nodes[bone] as Node2D).global_position

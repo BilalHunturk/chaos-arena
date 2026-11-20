@@ -37,6 +37,8 @@ func validate() -> Array[String]:
 	var names := {}
 	for b in bones:
 		names[b.name] = true
+	if not names.has(&"hand"):
+		errs.append("zorunlu kemik yok: hand (silah eli)")
 	for b in bones:
 		if b.parent != &"" and not names.has(b.parent):
 			errs.append("bilinmeyen ebeveyn: %s -> %s" % [b.name, b.parent])
