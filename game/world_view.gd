@@ -1,15 +1,37 @@
 class_name WorldView
 extends Node2D
-## Dünyayı _draw ile çizer. Konumlar RenderInterp'ten gelir (yalnızca görüntü);
-## efektler (sarsıntı, parlama, iz) her adımdan sonra world.events'ten üretilir.
+## Dünyayı çizer: zemin/baz/duvar/bayrak/mermi _draw ile, dövüşçüler RigView çocukları olarak,
+## efektler (kanca zinciri, iz, yay, kıvılcım, dağılma) üstteki efekt katmanında.
+## Konumlar RenderInterp'ten gelir (yalnızca görüntü); efektler world.events'ten üretilir.
+## Çizim sırası: zemin, baz, duvar, bayrak, mermi (kendi _draw) < iskeletler < efektler.
 
 const TEAM_COLORS := [Color("#3b82f6"), Color("#ef4444")]
 const TILE_COLOR := Color("#2b303c")
 const TILE_TOP_COLOR := Color("#434a5c")
-const FLASH_TIME := 0.1
-const TRAIL_TIME := 0.15
-const ARC_TIME := 0.12
-const RING_TIME := 0.45
+const FLASH_TIME := 0.08  ## isabet parlaması (sn)
+const TRAIL_TIME := 0.15  ## dash boyunca silüet izi üretme süresi
+const GHOST_INTERVAL := 0.03
+const GHOST_LIFE := 0.2
+const GHOST_ALPHA := 0.3
+const ARC_TIME := 0.14
+const ARC_ALPHA := 0.7
+const ARC_TAIL := 0.45  ## yay izinin kuyruk uzunluğu (toplam yayın oranı)
+const SPARK_TIME := 0.22
+const SCATTER_TIME := 0.5
+const SCATTER_SPEED := 260.0
+const SCATTER_SPIN := 9.0
+const SCATTER_GRAVITY := 900.0
+const STONE_GRAVITY := 700.0
+const SPARK_COLOR_LIGHT := Color("#ffe98a")  ## combo/lunge çizgileri
+const SPARK_COLOR_METAL := Color("#ffffff")  ## swing/hook metal kıvılcımı
+const DUST_COLOR := Color("#8a6a48")
+const STONE_COLOR := Color("#6b5238")
+const CHAIN_COLOR := Color("#e8e4d4")
+const CHAIN_BEAD_GAP := 10.0
+const HAND_FALLBACK := Vector2(0, 24.0)  ## iskelet yoksa zincir başlangıcı (ayaktan yukarı)
+const BAR_WIDTH := 32.0
+const RIG_Z := 10
+const FX_Z := 100
 const SHAKE_HIT := 3.0
 const SHAKE_DEATH := 10.0
 const SHAKE_DECAY := 40.0  ## piksel/saniye
@@ -21,11 +43,27 @@ var _world: World
 var _interp: RenderInterp
 var _player_id := 0
 var _shake := 0.0
+var _time := 0.0
 var _flashes := {}  ## dövüşçü id -> kalan süre
 var _trail_timers := {}  ## dövüşçü id -> kalan iz süresi
-var _ghosts: Array = []  ## {pos, size, color, t}
-var _arcs: Array = []  ## {pos, dir, range, half, color, t}
-var _rings: Array = []  ## {pos, color, t}
+var _ghost_clock := {}  ## dövüşçü id -> sonraki iz anına kalan süre
+var _ghosts: Array = []  ## {polys: Array[PackedVector2Array], t}
+var _arcs: Array = []  ## {pos, dir, range, half, flip, t}
+var _sparks: Array = []  ## {pos, vel, kind, len, size, color, t}
+var _pieces: Array = []  ## {pts, pos, vel, rot, spin, color, t}
+var _rigs := {}  ## id -> {char_id, team, rig_view}
+var _rig_layer: Node2D
+var _fx: Node2D
+
+
+func _ready() -> void:
+	_rig_layer = Node2D.new()
+	_rig_layer.z_index = RIG_Z
+	add_child(_rig_layer)
+	_fx = Node2D.new()
+	_fx.z_index = FX_Z
+	_fx.draw.connect(_draw_effects)
+	add_child(_fx)
 
 
 func setup(world: World, interp: RenderInterp, player_id: int) -> void:
@@ -35,9 +73,28 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_shake = 0.0
 	_flashes.clear()
 	_trail_timers.clear()
+	_ghost_clock.clear()
 	_ghosts.clear()
 	_arcs.clear()
-	_rings.clear()
+	_sparks.clear()
+	_pieces.clear()
+	for id in _rigs:
+		(_rigs[id].rig_view as Node).queue_free()
+	_rigs.clear()
+
+
+## Dövüşçünün iskelet görünümü; karakter/takım değişmişse yeniden kurulur.
+func _rig_for(f: Fighter) -> RigView:
+	var cached: Dictionary = _rigs.get(f.id, {})
+	if RigCache.needs_rebuild(cached, f):
+		if not cached.is_empty():
+			(cached.rig_view as Node).queue_free()
+		var view := RigView.new()
+		view.setup(CharacterRigs.get_rig(f.char_id), f.team)
+		_rig_layer.add_child(view)
+		cached = {"char_id": f.char_id, "team": f.team, "rig_view": view}
+		_rigs[f.id] = cached
+	return cached.rig_view
 
 
 ## Her world.step'ten sonra çağrılır: olaylardan efekt üretir.
@@ -47,13 +104,13 @@ func consume_events() -> void:
 			"hit":
 				_shake = maxf(_shake, SHAKE_HIT)
 				_flashes[e.target] = FLASH_TIME
+				_add_sparks(e.pos, e.kind)
 			"death":
 				_shake = maxf(_shake, SHAKE_DEATH)
-				var dead: Fighter = _world.fighters.get(e.target)
-				if dead != null:
-					_rings.append({"pos": dead.center(), "color": _team_color(dead.team), "t": RING_TIME})
+				_add_scatter(e.target)
 			"dash":
 				_trail_timers[e.target] = TRAIL_TIME
+				_ghost_clock[e.target] = 0.0
 			"attack":
 				_add_arc(e)
 
@@ -64,37 +121,133 @@ func _add_arc(e: Dictionary) -> void:
 		return
 	var reach := 0.0
 	var arc_deg := 0.0
-	if e.kind == "swing":
+	if e.kind == &"swing":
 		reach = src.def.swing_range
 		arc_deg = src.def.swing_arc_deg
-	elif e.kind == "combo":
+	elif e.kind == &"combo":
 		reach = src.def.combo_range + src.size().x * 0.5
 		arc_deg = src.def.combo_arc_deg
 	else:
 		return
 	_arcs.append({"pos": src.center(), "dir": e.dir, "range": reach, "half": deg_to_rad(arc_deg) * 0.5,
-		"color": _team_color(src.team), "t": ARC_TIME})
+		"flip": -1.0 if (e.dir as Vector2).x < 0.0 else 1.0, "t": ARC_TIME})
 
 
-## Her çizim karesinde efekt zamanlayıcılarını ilerletir ve yeniden çizim ister.
+func _add_sparks(pos: Vector2, kind: StringName) -> void:
+	if kind == &"rock":
+		for i in 5:  # toz
+			_sparks.append({"pos": pos, "vel": Vector2.from_angle(randf() * TAU) * randf_range(20.0, 70.0),
+				"kind": "dust", "len": 0.0, "size": randf_range(4.0, 8.0), "color": DUST_COLOR, "t": SPARK_TIME})
+		for i in randi_range(3, 4):  # taş parçaları
+			var a := randf_range(-PI, 0.0)
+			_sparks.append({"pos": pos, "vel": Vector2.from_angle(a) * randf_range(120.0, 260.0),
+				"kind": "stone", "len": 0.0, "size": randf_range(2.0, 3.5), "color": STONE_COLOR, "t": SPARK_TIME})
+		return
+	var col := SPARK_COLOR_LIGHT if (kind == &"combo" or kind == &"lunge") else SPARK_COLOR_METAL
+	for i in 6:
+		_sparks.append({"pos": pos, "vel": Vector2.from_angle(randf() * TAU) * randf_range(180.0, 360.0),
+			"kind": "line", "len": randf_range(6.0, 12.0), "size": 1.5, "color": col, "t": SPARK_TIME})
+
+
+## İskeletin dünya uzayındaki çokgen parçaları: [{pts, color}].
+func _snapshot(view: RigView) -> Array:
+	var out: Array = []
+	_collect_polys(view, out)
+	return out
+
+
+func _collect_polys(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is Polygon2D:
+			var xf: Transform2D = c.get_global_transform()
+			var pts := PackedVector2Array()
+			for p in (c as Polygon2D).polygon:
+				pts.append(xf * p)
+			out.append({"pts": pts, "color": (c as Polygon2D).color})
+		_collect_polys(c, out)
+
+
+func _add_scatter(id: int) -> void:
+	if not _rigs.has(id):
+		return
+	var view: RigView = _rigs[id].rig_view
+	if not view.visible:
+		return
+	var center := view.global_position - HAND_FALLBACK
+	for part in _snapshot(view):
+		var pts: PackedVector2Array = part.pts
+		if pts.size() < 3:
+			continue
+		var c := Vector2.ZERO
+		for p in pts:
+			c += p
+		c /= pts.size()
+		var local := PackedVector2Array()
+		for p in pts:
+			local.append(p - c)
+		var away := (c - center).normalized()
+		var vel := (away + Vector2(randf_range(-0.6, 0.6), randf_range(-1.0, 0.0))).normalized() * randf_range(0.4, 1.0) * SCATTER_SPEED
+		_pieces.append({"pts": local, "pos": c, "vel": vel, "rot": 0.0, "spin": randf_range(-SCATTER_SPIN, SCATTER_SPIN),
+			"color": part.color, "t": SCATTER_TIME})
+
+
+## Her çizim karesinde iskeletleri yerleştirir, efekt zamanlayıcılarını ilerletir ve yeniden çizim ister.
 func advance(delta: float) -> void:
+	_time += delta
 	_shake = maxf(_shake - SHAKE_DECAY * delta, 0.0)
 	shake_offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
 	for id in _flashes.keys():
 		_flashes[id] -= delta
 		if _flashes[id] <= 0.0:
 			_flashes.erase(id)
+	_update_rigs()
 	for id in _trail_timers.keys():
 		_trail_timers[id] -= delta
-		var f: Fighter = _world.fighters.get(id)
-		if f != null and f.alive:
-			_ghosts.append({"pos": _interp.pos_of("f%d" % id, alpha), "size": f.size(), "color": _team_color(f.team), "t": TRAIL_TIME})
+		_ghost_clock[id] -= delta
+		if _ghost_clock[id] <= 0.0 and _rigs.has(id) and (_rigs[id].rig_view as Node2D).visible:
+			_ghost_clock[id] = GHOST_INTERVAL
+			var polys: Array = []
+			for part in _snapshot(_rigs[id].rig_view):
+				polys.append(part.pts)
+			_ghosts.append({"polys": polys, "t": GHOST_LIFE})
 		if _trail_timers[id] <= 0.0:
 			_trail_timers.erase(id)
+			_ghost_clock.erase(id)
 	_tick_list(_ghosts, delta)
 	_tick_list(_arcs, delta)
-	_tick_list(_rings, delta)
+	for s in _sparks:
+		s.pos += s.vel * delta
+		s.vel *= maxf(1.0 - 5.0 * delta, 0.0)
+		if s.kind == "stone":
+			s.vel.y += STONE_GRAVITY * delta
+	_tick_list(_sparks, delta)
+	for p in _pieces:
+		p.pos += p.vel * delta
+		p.vel.y += SCATTER_GRAVITY * delta
+		p.rot += p.spin * delta
+	_tick_list(_pieces, delta)
 	queue_redraw()
+	if _fx != null:
+		_fx.queue_redraw()
+
+
+func _update_rigs() -> void:
+	for id in _rigs.keys():
+		if not _world.fighters.has(id):  # sahneden kalkmış dövüşçü
+			(_rigs[id].rig_view as Node).queue_free()
+			_rigs.erase(id)
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		var view := _rig_for(f)
+		var sel := AnimSelect.select(f, _time + id * 0.37)
+		view.visible = sel.name != ""
+		if not view.visible:
+			continue
+		view.position = _interp.pos_of("f%d" % id, alpha)
+		view.apply(view.rig.clip(sel.name).sample(sel.u), f.facing)
+		view.set_flash(_flashes.get(id, 0.0) / FLASH_TIME)
+		var blink := f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0
+		view.modulate.a = 0.55 if blink else 1.0
 
 
 func _tick_list(list: Array, delta: float) -> void:
@@ -114,25 +267,8 @@ func _draw() -> void:
 	_draw_tiles()
 	_draw_bases()
 	_draw_walls()
-	for ghost in _ghosts:
-		var gc: Color = ghost.color
-		gc.a = 0.35 * ghost.t / TRAIL_TIME
-		var gs: Vector2 = ghost.size
-		draw_rect(Rect2(ghost.pos - Vector2(gs.x * 0.5, gs.y), gs), gc)
-	for arc in _arcs:
-		_draw_arc_wedge(arc)
 	_draw_flags()
 	_draw_projectiles()
-	for id in _world.fighters:
-		_draw_fighter(_world.fighters[id])
-	for ring in _rings:
-		var k: float = 1.0 - ring.t / RING_TIME
-		var rc: Color = ring.color
-		rc.a = 1.0 - k
-		draw_arc(ring.pos, 12.0 + 70.0 * k, 0.0, TAU, 32, rc, 3.0)
-		for i in 8:
-			var d := Vector2.from_angle(TAU * i / 8.0)
-			draw_circle(ring.pos + d * (20.0 + 90.0 * k), 3.0 * (1.0 - k) + 1.0, rc)
 
 
 func _draw_tiles() -> void:
@@ -181,57 +317,102 @@ func _draw_flags() -> void:
 
 func _draw_projectiles() -> void:
 	for p in _world.projectiles:
-		var pos := _interp.pos_of("p%d" % p.id, alpha)
 		if p.kind == "hook":
-			var owner_key := "f%d" % p.owner_id
-			if _interp.has_key(owner_key):
-				var from := _interp.pos_of(owner_key, alpha) - Vector2(0, _world.fighters[p.owner_id].size().y * 0.5)
-				draw_line(from, pos, Color("#c9ced9"), 2.0)
-			draw_circle(pos, p.radius + 2.0, Color("#e5e7eb"))
-		else:
-			draw_circle(pos, p.radius, Color("#9a7b57"))
-			draw_arc(pos, p.radius, 0.0, TAU, 16, Color("#5b472d"), 2.0)
+			continue  # kanca ve zinciri efekt katmanında çizilir
+		var pos := _interp.pos_of("p%d" % p.id, alpha)
+		draw_circle(pos, p.radius, Color("#9a7b57"))
+		draw_arc(pos, p.radius, 0.0, TAU, 16, Color("#5b472d"), 2.0)
 
 
-func _draw_fighter(f: Fighter) -> void:
+## Efekt katmanı (iskeletlerin üstünde): izler, yay, parçalar, kıvılcım, kanca zinciri, can çubukları.
+func _draw_effects() -> void:
+	if _world == null:
+		return
+	for ghost in _ghosts:
+		var gc := Palette.LIGHT
+		gc.a = GHOST_ALPHA * ghost.t / GHOST_LIFE
+		for pts in ghost.polys:
+			if (pts as PackedVector2Array).size() >= 3:
+				_fx.draw_colored_polygon(pts, gc)
+	for arc in _arcs:
+		_draw_arc_trail(arc)
+	for p in _pieces:
+		var pc: Color = p.color
+		pc.a = clampf(p.t / SCATTER_TIME, 0.0, 1.0)
+		_fx.draw_set_transform(p.pos, p.rot)
+		_fx.draw_colored_polygon(p.pts, pc)
+	_fx.draw_set_transform(Vector2.ZERO, 0.0)
+	for s in _sparks:
+		_draw_spark(s)
+	_draw_hooks()
+	for id in _world.fighters:
+		_draw_fighter_overlay(_world.fighters[id])
+
+
+func _draw_spark(s: Dictionary) -> void:
+	var k: float = s.t / SPARK_TIME
+	var c: Color = s.color
+	c.a = k
+	match s.kind:
+		"line":
+			var d: Vector2 = (s.vel as Vector2).normalized()
+			_fx.draw_line(s.pos, s.pos - d * s.len * k, c, s.size)
+		"dust":
+			_fx.draw_circle(s.pos, s.size * (1.5 - k), c)
+		"stone":
+			_fx.draw_rect(Rect2(s.pos - Vector2.ONE * s.size, Vector2.ONE * s.size * 2.0), c)
+
+
+## Kılıç/zincir ucunun izlediği yay: gerçek vuruş yayı boyunca süpürülen soluk bir iz.
+func _draw_arc_trail(arc: Dictionary) -> void:
+	var k: float = 1.0 - arc.t / ARC_TIME  # 0..1 süpürme ilerlemesi
+	var base: float = (arc.dir as Vector2).angle()
+	var half: float = arc.half
+	var flip: float = arc.flip
+	var head := -half + 2.0 * half * k
+	var tail := maxf(head - 2.0 * half * ARC_TAIL, -half)
+	var n := 10
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	for i in n + 1:
+		var a := lerpf(tail, head, float(i) / n)
+		pts.append(arc.pos + Vector2.from_angle(base + a * flip) * arc.range)
+		var c := Palette.LIGHT
+		c.a = ARC_ALPHA * float(i) / n * (arc.t / ARC_TIME * 0.5 + 0.5)
+		cols.append(c)
+	_fx.draw_polyline_colors(pts, cols, 3.0)
+
+
+## Kanca zinciri: elden kanca ucuna halkalı çizgi, uçta J çengel.
+func _draw_hooks() -> void:
+	for p in _world.projectiles:
+		if p.kind != "hook" or not _world.fighters.has(p.owner_id):
+			continue
+		var tip := _interp.pos_of("p%d" % p.id, alpha)
+		var from := _interp.pos_of("f%d" % p.owner_id, alpha) - HAND_FALLBACK
+		if _rigs.has(p.owner_id) and (_rigs[p.owner_id].rig_view as Node2D).visible:
+			from = _fx.to_local((_rigs[p.owner_id].rig_view as RigView).bone_global_position(&"hand"))
+		_fx.draw_line(from, tip, CHAIN_COLOR, 1.5)
+		var length := from.distance_to(tip)
+		var dir := (tip - from) / maxf(length, 0.001)
+		var d := CHAIN_BEAD_GAP * 0.5
+		while d < length:
+			_fx.draw_circle(from + dir * d, 2.0, CHAIN_COLOR)
+			d += CHAIN_BEAD_GAP
+		var side := Vector2(-dir.y, dir.x)
+		_fx.draw_line(tip - dir * 10.0, tip, CHAIN_COLOR, 2.5)
+		_fx.draw_arc(tip + side * 5.0, 5.0, side.angle() + PI, side.angle() + PI * 2.2, 10, CHAIN_COLOR, 2.5)
+
+
+func _draw_fighter_overlay(f: Fighter) -> void:
 	if not f.alive:
 		return
 	var feet := _interp.pos_of("f%d" % f.id, alpha)
-	var body_size := f.size()
-	var body := Rect2(feet - Vector2(body_size.x * 0.5, body_size.y), body_size)
-	var col := _team_color(f.team)
-	if f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0:
-		col.a = 0.55
-	draw_rect(body, col)
-	draw_rect(body, col.darkened(0.45), false, 2.0)
-	match f.char_id:
-		&"chain":
-			draw_arc(body.get_center(), 20.0, 0.0, TAU, 24, Color("#d8dce6"), 3.0)
-		&"earth":
-			draw_rect(Rect2(body.position.x, body.position.y + body_size.y * 0.55, body_size.x, body_size.y * 0.45), col.darkened(0.3))
-		&"blade":
-			var hilt := body.get_center() + Vector2(f.facing * 10.0, 4.0)
-			draw_line(hilt, hilt + Vector2(f.facing * 14.0, -18.0), Color("#e5e7eb"), 3.0)
-	# bakış yönü: göz
-	draw_rect(Rect2(body.get_center().x + f.facing * body_size.x * 0.2 - 2.0, body.position.y + 8.0, 4.0, 4.0), Color.WHITE)
-	if _flashes.has(f.id):
-		draw_rect(body, Color(1, 1, 1, 0.85))
+	var top := feet.y - f.size().y
 	if f.carrying != -1:
-		draw_circle(body.get_center() - Vector2(0, body_size.y * 0.5 + 6.0), 4.0, _team_color(f.carrying))
+		_fx.draw_circle(Vector2(feet.x, top - 6.0), 4.0, _team_color(f.carrying))
 	# can çubuğu (oyuncununki HUD'da)
 	if f.id != _player_id:
-		var w := 32.0
-		var top_left := Vector2(feet.x - w * 0.5, body.position.y - 10.0)
-		draw_rect(Rect2(top_left, Vector2(w, 4.0)), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(top_left, Vector2(w * float(f.hp) / float(f.def.hp), 4.0)), Color("#4ade80"))
-
-
-func _draw_arc_wedge(arc: Dictionary) -> void:
-	var c: Color = arc.color
-	c.a = 0.4 * arc.t / ARC_TIME
-	var base_angle: float = arc.dir.angle()
-	var pts := PackedVector2Array([arc.pos])
-	for i in 13:
-		var a: float = base_angle - arc.half + 2.0 * arc.half * i / 12.0
-		pts.append(arc.pos + Vector2.from_angle(a) * arc.range)
-	draw_colored_polygon(pts, c)
+		var top_left := Vector2(feet.x - BAR_WIDTH * 0.5, top - 16.0)
+		_fx.draw_rect(Rect2(top_left, Vector2(BAR_WIDTH, 4.0)), Color(0, 0, 0, 0.6))
+		_fx.draw_rect(Rect2(top_left, Vector2(BAR_WIDTH * float(f.hp) / float(f.def.hp), 4.0)), Color("#4ade80"))
