@@ -32,6 +32,7 @@ const CARRIER_DASH_CD_MULT := 1.5
 const RESPAWN_TIME := 2.0
 const SPAWN_INVULN := 1.0
 const KNOCKBACK := 250.0
+const ATTACK_BUFFER_TIME := 0.15  ## saldırı sürerken basılan saldırı bu süre boyunca tamponlanır
 
 # Bayrak kapma
 const FLAG_PICKUP_RADIUS := 28.0

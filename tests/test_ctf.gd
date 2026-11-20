@@ -172,21 +172,34 @@ func test_dropped_flag_falls_to_floor():
 
 ## Taşıyıcı bu adımda kendi üssünün menziline girer; aynı adımda düşman onu öldürür.
 ## Sıra: hareket -> saldırı/ölüm -> bayrak kapma. Ölü taşıyıcı sayı yapamaz.
+## Düşmanın saldırısı hazırlığı önceden başlar; vuruş anı tam bu adımda açılır.
 func _setup_capture_race(enemy_attacks: bool) -> void:
 	_setup()
 	_place(blue, red_base)
 	w.step({})
 	assert_eq(blue.carrying, 1, "bayrak alındı")
-	_place(blue, Vector2(blue_base.x + Tuning.FLAG_PICKUP_RADIUS + blue.size().x * 0.5 + 0.8, 416))
-	blue.vel.x = -300.0
+	var start := Vector2(blue_base.x + Tuning.FLAG_PICKUP_RADIUS + blue.size().x * 0.5 + 0.8, 416)
 	blue.hp = 1
-	_place(red, Vector2(blue.pos.x + 40, 416))
-	var move := InputFrame.new()
-	move.move = Vector2(-1, 0)
+	_place(blue, start)
+	blue.vel = Vector2.ZERO
+	_place(red, Vector2(start.x + 40, 416))
 	var foe := InputFrame.new()
 	foe.attack = enemy_attacks
 	foe.aim = Vector2.LEFT
-	w.step({1: move, 2: foe})
+	# Hazırlık: saldırı başlar, taşıyıcı henüz yerinde (kapma menzili dışında).
+	var windup_steps := ceili(CharacterDefs.get_def(&"chain").swing_windup * Tuning.TICK_RATE - 0.001)
+	w.step({2: foe})
+	for i in windup_steps - 1:
+		_place(blue, start)
+		blue.vel = Vector2.ZERO
+		w.step({})
+	assert_eq(blue.hp, 1, "hazırlıkta hasar yok")
+	# Son adım: taşıyıcı menzile girer, vuruş anı da bu adımda açılır.
+	_place(blue, start)
+	blue.vel.x = -300.0
+	var move := InputFrame.new()
+	move.move = Vector2(-1, 0)
+	w.step({1: move})
 
 
 func test_killed_on_capture_tick_does_not_score():

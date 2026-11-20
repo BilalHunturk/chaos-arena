@@ -91,6 +91,7 @@ func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2) -
 		target.alive = false
 		target.respawn_timer = Tuning.RESPAWN_TIME
 		target.vel = Vector2.ZERO
+		target.cancel_attack()
 		ctf.on_fighter_died(self, target)
 		events.append({"type": "death", "target": target.id, "source": src_id})
 

@@ -34,6 +34,14 @@ var attack_cd := 0.0
 var special_cd := 0.0
 var combo_step := 0
 var combo_timer := 0.0
+var attack_kind: StringName = &""  ## &"" yok; combo lunge swing hook rock wall
+var attack_phase := 0  ## Combat.PHASE_*
+var attack_t := 0.0  ## bu evrede geçen süre
+var attack_aim := Vector2.RIGHT
+var attack_step := 0  ## kombo vuruş indeksi
+var attack_hit_ids: Array[int] = []
+var attack_buffer := 0.0  ## sıradaki saldırı tamponu (kalan süre)
+var buffer_special := false  ## tampondaki basış özel yetenek mi
 
 var pull_vel := Vector2.ZERO
 var pull_timer := 0.0
@@ -71,6 +79,17 @@ func spawn_at(p: Vector2) -> void:
 	combo_timer = 0.0
 	lunge_timer = 0.0
 	lunging = false
+	cancel_attack()
+
+
+## Saldırı evresini ve vuruş listesini sıfırlar; bekleme süresi geri verilmez.
+func cancel_attack() -> void:
+	attack_kind = &""
+	attack_phase = Combat.PHASE_NONE
+	attack_t = 0.0
+	attack_step = 0
+	attack_hit_ids.clear()
+	attack_buffer = 0.0
 
 
 ## Karaktere özgü gövde boyutu (alt-orta noktalı kutu).
@@ -176,6 +195,8 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 
 
 func _start_dash(move: Vector2) -> void:
+	if attack_phase == Combat.PHASE_WINDUP or attack_phase == Combat.PHASE_RECOVERY:
+		cancel_attack()  # vuruş anı iptal edilmez
 	if move.length() < DEADZONE:
 		dash_dir = Vector2(facing, 0)
 	else:

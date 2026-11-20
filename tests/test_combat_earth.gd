@@ -10,6 +10,7 @@ func test_rock_travels_and_hits():
 	put(1, 0, &"earth", 300)
 	var e := put(3, 1, &"chain", 600)
 	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.12)  # hazırlık
 	assert_eq(w.projectiles.size(), 1)
 	run(0.4)
 	assert_eq(e.hp, 84)
@@ -43,6 +44,7 @@ func test_wall_blocks_enemy_not_ally():
 	var e := put(3, 1, &"chain", 500)
 	var ally := put(2, 0, &"chain", 520)
 	w.step({1: press(false, true, Vector2.RIGHT)})
+	run(0.15)  # hazırlık
 	assert_eq(_wall_count(), 1)
 	var rect: Rect2 = w.walls[0].rect
 	run(1.0, {3: press(false, false, Vector2.ZERO, Vector2(-1, 0)), 2: press(false, false, Vector2.ZERO, Vector2(-1, 0))})
@@ -65,9 +67,10 @@ func test_wall_expires_after_4s():
 	make_world()
 	put(1, 0, &"earth", 300)
 	w.step({1: press(false, true, Vector2.RIGHT)})
-	run(3.9)
+	run(0.15)  # hazırlık; duvar bu sırada doğar
+	run(3.8)
 	assert_eq(_wall_count(), 1)
-	run(0.2)
+	run(0.3)
 	assert_eq(_wall_count(), 0)
 
 
@@ -75,6 +78,7 @@ func test_wall_sits_on_floor_when_cast_in_air():
 	make_world()
 	put(1, 0, &"earth", 300, FLOOR_Y - 100)
 	w.step({1: press(false, true, Vector2.RIGHT)})
+	run(0.15)
 	var rect: Rect2 = w.walls[0].rect
 	assert_near(rect.end.y, FLOOR_Y, 0.5)
 
@@ -84,6 +88,7 @@ func test_enemy_inside_new_wall_can_walk_out():
 	put(1, 0, &"earth", 300)
 	var e := put(3, 1, &"chain", 348)
 	w.step({1: press(false, true, Vector2.RIGHT)})
+	run(0.15)
 	var rect: Rect2 = w.walls[0].rect
 	assert_true(rect.intersects(e.rect()), "rakip duvarın içinde başladı")
 	run(0.5, {3: press(false, false, Vector2.ZERO, Vector2(1, 0))})
@@ -98,7 +103,7 @@ func test_rock_in_flight_survives_owner_character_switch():
 	put(1, 0, &"earth", 300)
 	var e := put(3, 1, &"chain", 600)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.05)
+	run(0.12)  # taş hazırlıktan çıkıp uçuşta
 	w.fighters.erase(1)
 	put(1, 0, &"chain", 100)
 	run(0.5)

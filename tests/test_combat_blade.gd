@@ -8,6 +8,7 @@ func test_combo_damage_sequence():
 	var hits: Array[int] = []
 	for k in 3:
 		w.step({1: press(true, false, Vector2.RIGHT)})
+		run(0.1)  # hazırlık + vuruş anı
 		hits.append(e.hp)
 		e.pos = Vector2(450, FLOOR_Y)  # geri tepmeyi sıfırla
 		e.vel = Vector2.ZERO
@@ -20,12 +21,15 @@ func test_combo_resets_after_window():
 	put(1, 0, &"blade", 400)
 	var e := put(3, 1, &"chain", 450)
 	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.1)
 	e.pos = Vector2(450, FLOOR_Y)
 	run(0.2)
 	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.1)
 	e.pos = Vector2(450, FLOOR_Y)
 	run(0.6)
 	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.1)
 	assert_eq(e.hp, 70, "üçüncü vuruş kombo sıfırlandığı için 10")
 
 
@@ -35,6 +39,7 @@ func test_combo_hit_cooldown():
 	var e := put(3, 1, &"chain", 450)
 	w.step({1: press(true, false, Vector2.RIGHT)})
 	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.1)
 	assert_eq(e.hp, 90)
 
 
@@ -87,4 +92,5 @@ func test_combo_blocked_by_enemy_earth_wall():
 	var e := put(3, 1, &"earth", 470)
 	add_wall(1, Rect2(425, FLOOR_Y - 96, 32, 96))
 	w.step({1: press(true, false, Vector2.RIGHT)})
+	run(0.1)
 	assert_eq(e.hp, 85, "duvarın arkasındaki vurulmaz")

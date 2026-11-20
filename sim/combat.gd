@@ -6,10 +6,20 @@ extends RefCounted
 ## Duvar: {id, team, rect, life, ignore_ids}
 
 
+const PHASE_NONE := 0
+const PHASE_WINDUP := 1
+const PHASE_ACTIVE := 2
+const PHASE_RECOVERY := 3
+const _PHASE_NAMES := {PHASE_WINDUP: "windup", PHASE_ACTIVE: "active", PHASE_RECOVERY: "recovery"}
+const _EPS := 0.00001  ## süre karşılaştırmalarında kayan nokta payı
+
+
 static func handle_input(world: World, f: Fighter, input: InputFrame, dt: float) -> void:
 	f.attack_cd = maxf(f.attack_cd - dt, 0.0)
 	f.special_cd = maxf(f.special_cd - dt, 0.0)
-	if f.combo_timer > 0.0:
+	f.attack_buffer = maxf(f.attack_buffer - dt, 0.0)
+	# Kombo penceresi yalnızca toparlanma bittikten sonra sayılır.
+	if f.combo_timer > 0.0 and f.attack_phase == PHASE_NONE:
 		f.combo_timer -= dt
 		if f.combo_timer <= 0.0:
 			f.combo_timer = 0.0
@@ -20,17 +30,119 @@ static func handle_input(world: World, f: Fighter, input: InputFrame, dt: float)
 		if f.lunge_timer <= 0.0:
 			f.lunging = false
 
+	step_attack(world, f, dt)
+
 	var aim := _aim(f, input)
-	if input.attack and f.attack_cd <= 0.0:
+	if f.attack_phase != PHASE_NONE:
+		if input.attack or input.special:
+			f.attack_buffer = Tuning.ATTACK_BUFFER_TIME
+			f.buffer_special = not input.attack
+		return
+	var want_attack := input.attack or (f.attack_buffer > 0.0 and not f.buffer_special)
+	var want_special := input.special or (f.attack_buffer > 0.0 and f.buffer_special)
+	if want_attack and f.attack_cd <= 0.0:
 		match f.char_id:
-			&"chain": _chain_swing(world, f, aim)
-			&"earth": _rock(world, f, aim)
-			&"blade": _blade_combo(world, f, aim)
-	if input.special and f.special_cd <= 0.0:
+			&"chain": _start_attack(world, f, &"swing", aim)
+			&"earth": _start_attack(world, f, &"rock", aim)
+			&"blade": _start_attack(world, f, &"combo", aim)
+	elif want_special and f.special_cd <= 0.0:
 		match f.char_id:
-			&"chain": _hook(world, f, aim)
-			&"earth": _earth_wall(world, f, aim)
-			&"blade": _lunge(world, f, aim)
+			&"chain": _start_attack(world, f, &"hook", aim)
+			&"earth": _start_attack(world, f, &"wall", aim)
+			&"blade": _start_attack(world, f, &"lunge", aim)
+
+
+static func phase_duration(f: Fighter, kind: StringName, phase: int) -> float:
+	var key := "%s_%s" % [kind, _PHASE_NAMES[phase]]
+	if f.def.has(key):
+		return f.def[key]
+	if kind == &"lunge" and phase == PHASE_ACTIVE:
+		return f.def.lunge_time
+	return 0.0
+
+
+## Saldırıyı başlatır: hazırlık evresi, bekleme süresi, nişan kaydı.
+static func _start_attack(world: World, f: Fighter, kind: StringName, aim: Vector2) -> void:
+	match kind:
+		&"swing": f.attack_cd = f.def.swing_cd
+		&"rock": f.attack_cd = f.def.rock_cd
+		&"combo": f.attack_cd = f.def.combo_hit_cd
+		&"hook": f.special_cd = f.def.hook_cd
+		&"wall": f.special_cd = f.def.wall_cd
+		&"lunge": f.special_cd = f.def.lunge_cd
+	f.attack_kind = kind
+	f.attack_phase = PHASE_WINDUP
+	f.attack_t = 0.0
+	f.attack_aim = aim
+	f.attack_step = f.combo_step if kind == &"combo" else 0
+	f.attack_hit_ids.clear()
+	f.attack_buffer = 0.0
+	world.events.append({"type": "attack_start", "source": f.id, "kind": kind, "dir": aim})
+
+
+## Evreyi ilerletir; geçişlerde (vuruş anı başlangıcı vb.) işi yapar.
+static func step_attack(world: World, f: Fighter, dt: float) -> void:
+	if f.attack_phase == PHASE_NONE:
+		return
+	f.attack_t += dt
+	while f.attack_phase != PHASE_NONE:
+		var dur := phase_duration(f, f.attack_kind, f.attack_phase)
+		if f.attack_t + _EPS < dur:
+			if f.attack_phase == PHASE_ACTIVE:
+				_active_tick(world, f)
+			return
+		f.attack_t = maxf(f.attack_t - dur, 0.0)
+		match f.attack_phase:
+			PHASE_WINDUP:
+				f.attack_phase = PHASE_ACTIVE
+				_enter_active(world, f)
+			PHASE_ACTIVE:
+				f.attack_phase = PHASE_RECOVERY
+			_:
+				f.attack_kind = &""
+				f.attack_phase = PHASE_NONE
+				f.attack_t = 0.0
+				f.attack_hit_ids.clear()
+
+
+## Vuruş anı başlar: olay, mermi/duvar doğumu, atılma başlangıcı.
+static func _enter_active(world: World, f: Fighter) -> void:
+	var aim := f.attack_aim
+	world.events.append({"type": "attack", "source": f.id, "kind": f.attack_kind, "dir": aim})
+	match f.attack_kind:
+		&"combo":
+			var n: int = f.def.combo_damage.size()
+			f.combo_step = (f.attack_step + 1) % n
+			f.combo_timer = f.def.combo_window
+		&"lunge":
+			f.lunge_timer = f.def.lunge_time
+			f.lunge_vel = aim * (f.def.lunge_distance / f.def.lunge_time)
+			f.lunging = true
+			f.lunge_hit = false
+		&"hook": _hook(world, f, aim)
+		&"rock": _rock(world, f, aim)
+		&"wall": _earth_wall(world, f, aim)
+
+
+## Vuruş anında her adım: yakın saldırılar o anki konumdan rakiplere bakar.
+static func _active_tick(world: World, f: Fighter) -> void:
+	match f.attack_kind:
+		&"swing":
+			_melee_hit(world, f, f.def.swing_range, f.def.swing_arc_deg, f.def.swing_damage)
+		&"combo":
+			var damages: Array = f.def.combo_damage
+			_melee_hit(world, f, f.def.combo_range + f.size().x * 0.5, f.def.combo_arc_deg, damages[f.attack_step])
+
+
+static func _melee_hit(world: World, f: Fighter, reach: float, arc_deg: float, damage: int) -> void:
+	var half := deg_to_rad(arc_deg) * 0.5
+	var walls := _enemy_wall_rects(world, f.team)
+	for e in _enemies(world, f):
+		if f.attack_hit_ids.has(e.id) or not e.can_be_hit():
+			continue
+		if _in_arc(f.center(), e.center(), f.attack_aim, reach, half) and not _line_blocked(world, f.center(), e.center(), walls):
+			f.attack_hit_ids.append(e.id)
+			world.apply_damage(e, damage, f, f.attack_aim)
 
 
 static func step_projectiles(world: World, dt: float) -> void:
@@ -60,10 +172,6 @@ static func _aim(f: Fighter, input: InputFrame) -> Vector2:
 	if input.aim.length() > 0.1:
 		return input.aim.normalized()
 	return Vector2(f.facing, 0)
-
-
-static func _attack_event(world: World, f: Fighter, kind: String, dir: Vector2) -> void:
-	world.events.append({"type": "attack", "source": f.id, "kind": kind, "dir": dir})
 
 
 ## target, origin'den range_px içinde ve dir yönüne göre ±half_arc içinde mi?
@@ -120,23 +228,11 @@ static func _line_blocked(world: World, a: Vector2, b: Vector2, enemy_walls: Arr
 
 # --- Zincirci ----------------------------------------------------------
 
-static func _chain_swing(world: World, f: Fighter, aim: Vector2) -> void:
-	f.attack_cd = f.def.swing_cd
-	var half := deg_to_rad(f.def.swing_arc_deg) * 0.5
-	var walls := _enemy_wall_rects(world, f.team)
-	for e in _enemies(world, f):
-		if _in_arc(f.center(), e.center(), aim, f.def.swing_range, half) and not _line_blocked(world, f.center(), e.center(), walls):
-			world.apply_damage(e, f.def.swing_damage, f, aim)
-	_attack_event(world, f, "swing", aim)
-
-
 static func _hook(world: World, f: Fighter, aim: Vector2) -> void:
-	f.special_cd = f.def.hook_cd
 	_spawn_projectile(world, f, "hook", aim, f.def.hook_speed, f.def.hook_radius, f.def.hook_range, {
 		"damage": f.def.hook_damage, "pull_speed": f.def.hook_pull_speed,
 		"stop_gap": f.def.hook_stop_gap, "max_pull_time": f.def.hook_max_pull_time,
 	})
-	_attack_event(world, f, "hook", aim)
 
 
 ## Kancanın rakibe değmesi: rakip sahibe çekilir.
@@ -160,13 +256,10 @@ static func _hook_pull_owner(p: Dictionary, owner_f: Fighter, point: Vector2) ->
 # --- Toprakçı ----------------------------------------------------------
 
 static func _rock(world: World, f: Fighter, aim: Vector2) -> void:
-	f.attack_cd = f.def.rock_cd
 	_spawn_projectile(world, f, "rock", aim, f.def.rock_speed, f.def.rock_radius, f.def.rock_range, {"damage": f.def.rock_damage})
-	_attack_event(world, f, "rock", aim)
 
 
 static func _earth_wall(world: World, f: Fighter, aim: Vector2) -> void:
-	f.special_cd = f.def.wall_cd
 	var side := int(signf(aim.x))
 	if side == 0:
 		side = f.facing
@@ -179,7 +272,6 @@ static func _earth_wall(world: World, f: Fighter, aim: Vector2) -> void:
 		if e.rect().intersects(rect):
 			ignore.append(e.id)
 	world.walls.append({"id": world.new_entity_id(), "team": f.team, "rect": rect, "life": f.def.wall_life, "ignore_ids": ignore})
-	_attack_event(world, f, "wall", aim)
 
 
 ## x sütununda y'den aşağı ilk katı karonun üst kenarı; yoksa y.
@@ -193,29 +285,6 @@ static func _ground_y(map: MapData, x: float, y: float) -> float:
 
 
 # --- Kılıççı -----------------------------------------------------------
-
-static func _blade_combo(world: World, f: Fighter, aim: Vector2) -> void:
-	var damages: Array = f.def.combo_damage
-	var reach: float = f.def.combo_range + f.size().x * 0.5
-	var half := deg_to_rad(f.def.combo_arc_deg) * 0.5
-	var walls := _enemy_wall_rects(world, f.team)
-	for e in _enemies(world, f):
-		if _in_arc(f.center(), e.center(), aim, reach, half) and not _line_blocked(world, f.center(), e.center(), walls):
-			world.apply_damage(e, damages[f.combo_step], f, aim)
-	f.combo_step = (f.combo_step + 1) % damages.size()
-	f.combo_timer = f.def.combo_window
-	f.attack_cd = f.def.combo_hit_cd
-	_attack_event(world, f, "combo", aim)
-
-
-static func _lunge(world: World, f: Fighter, aim: Vector2) -> void:
-	f.special_cd = f.def.lunge_cd
-	f.lunge_timer = f.def.lunge_time
-	f.lunge_vel = aim * (f.def.lunge_distance / f.def.lunge_time)
-	f.lunging = true
-	f.lunge_hit = false
-	_attack_event(world, f, "lunge", aim)
-
 
 static func _check_lunge_hit(world: World, f: Fighter) -> void:
 	if f.lunge_hit:
