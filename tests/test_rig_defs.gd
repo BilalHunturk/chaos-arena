@@ -130,9 +130,10 @@ static func _rest_box(rig: RigDef) -> Rect2:
 func test_blade_combo_tip_sweeps_hit_arc():
 	var rig := CharacterRigs.get_rig(&"blade")
 	var def := CharacterDefs.get_def(&"blade")
-	var reach: float = def.combo_range + rig.body_size.x * 0.5
+	# İskelet yerel (ölçeksiz) uzayda; RigView CHAR_SCALE ile büyütür → sim değerleri ölçeğe bölünür.
+	var reach: float = (def.combo_range + rig.body_size.x * 0.5) / Tuning.CHAR_SCALE
 	var half_arc: float = def.combo_arc_deg * 0.5
-	var center := Vector2(0, -rig.body_size.y * 0.5)
+	var center := Vector2(0, -rig.body_size.y * 0.5 / Tuning.CHAR_SCALE)
 	var tip := _weapon_tip(rig)
 	assert_true(tip.length() > 20.0, "kılıç el kemiğinde: %s" % str(tip))
 	for n in ["combo1", "combo2", "combo3"]:
@@ -162,7 +163,7 @@ func test_blade_lunge_thrusts_forward():
 	var hand: Transform2D = xf[&"hand"]
 	var dir: Vector2 = hand * tip - hand.origin
 	assert_true(absf(rad_to_deg(dir.angle())) <= 20.0, "kılıç ileri: %s" % str(dir))
-	assert_true((hand * tip).x >= rig.body_size.x * 2.0, "uç önde: %s" % str(hand * tip))
+	assert_true((hand * tip).x >= rig.body_size.x / Tuning.CHAR_SCALE * 2.0, "uç önde: %s" % str(hand * tip))
 
 
 func test_chain_silhouette_bounds():
@@ -200,9 +201,9 @@ static func _mace_far(rig: RigDef, xf: Dictionary, center: Vector2) -> Vector2:
 func test_chain_swing_mace_sweeps_range():
 	var rig := CharacterRigs.get_rig(&"chain")
 	var def := CharacterDefs.get_def(&"chain")
-	var reach: float = def.swing_range
+	var reach: float = def.swing_range / Tuning.CHAR_SCALE  # iskelet ölçeksiz uzayda
 	var half_arc: float = def.swing_arc_deg * 0.5
-	var center := Vector2(0, -rig.body_size.y * 0.5)
+	var center := Vector2(0, -rig.body_size.y * 0.5 / Tuning.CHAR_SCALE)
 	var clip: AnimClip = rig.clips[&"swing_active"]
 	var far := Vector2.ZERO
 	var min_a := 999.0

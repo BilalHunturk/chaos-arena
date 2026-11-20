@@ -36,7 +36,7 @@ func _setup() -> void:
 	blue_base = w.map.base_pos[0]
 	red_base = w.map.base_pos[1]
 	_place(blue, Vector2(640, 416))
-	_place(red, Vector2(700, 416))
+	_place(red, Vector2(745, 416))
 
 
 func _place(f: Fighter, p: Vector2) -> void:
@@ -182,7 +182,7 @@ func _setup_capture_race(enemy_attacks: bool) -> void:
 	blue.hp = 1
 	_place(blue, start)
 	blue.vel = Vector2.ZERO
-	_place(red, Vector2(start.x + 40, 416))
+	_place(red, Vector2(start.x + 40 * Tuning.CHAR_SCALE, 416))
 	var foe := InputFrame.new()
 	foe.attack = enemy_attacks
 	foe.aim = Vector2.LEFT

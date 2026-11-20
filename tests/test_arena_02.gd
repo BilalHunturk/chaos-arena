@@ -1,8 +1,18 @@
 extends TestCase
 
 const PATH := "res://maps/arena_02.txt"
-const MAX_HGAP := 7
-const MAX_VGAP := 5
+## Erişilebilirlik sınırları yeni hareket değerlerinden (karo): tek zıplama yüksekliği, tek zıplamanın
+## havada kalma süresinde en yavaş koşucunun aldığı yatay yol (gövde payı 2 karo düşülür).
+static func max_vgap() -> int:
+	return floori(Tuning.JUMP_VELOCITY * Tuning.JUMP_VELOCITY / (2.0 * Tuning.GRAVITY) / Tuning.TILE)
+
+
+static func max_hgap() -> int:
+	var slowest := 1e9
+	for id in CharacterDefs.IDS:
+		slowest = minf(slowest, CharacterDefs.get_def(id).run_speed)
+	var air_time := 2.0 * Tuning.JUMP_VELOCITY / Tuning.GRAVITY
+	return floori(slowest * air_time / Tuning.TILE) - 2
 
 
 func _load() -> MapData:
@@ -35,7 +45,7 @@ static func _is_surface(m: MapData, x: int, y: int) -> bool:
 func test_enclosed_symmetric():
 	var m := _load()
 	assert_eq(m.width, 100)
-	assert_eq(m.height, 28)
+	assert_eq(m.height, 34)
 	for x in m.width:
 		assert_true(m.is_solid(x, 0) and m.is_solid(x, m.height - 1), "alt/üst kenar %d" % x)
 	for y in m.height:
@@ -65,8 +75,8 @@ func test_spawns_and_bases_on_floor():
 	points.append_array(m.spawns[1])
 	for p: Vector2 in points:
 		assert_true(m.is_solid_at(p + Vector2(0, 1)), "altı zemin %s" % str(p))
-		for dy in [-1.0, -32.0, -64.0]:
-			assert_true(not m.is_solid_at(p + Vector2(0, dy)), "2 karo boşluk %s" % str(p))
+		for dy in [-1.0, -32.0, -64.0, -96.0]:
+			assert_true(not m.is_solid_at(p + Vector2(0, dy)), "3 karo boşluk %s" % str(p))
 	# üs arkası duvar, önünde alçak siper
 	var by := int(m.base_pos[0].y / 32.0) - 1
 	var bx := int(m.base_pos[0].x / 32.0)
@@ -93,6 +103,27 @@ func test_has_one_way_and_pads():
 	assert_true(pads >= 2 and pads % 2 == 0, "ped sayısı %d" % pads)
 
 
+func test_levels_spaced_and_limits_sane():
+	var m := _load()
+	assert_true(max_hgap() >= 10 and max_vgap() >= 6, "sınırlar %d / %d" % [max_hgap(), max_vgap()])
+	var rows := {}
+	for s in _surfaces(m):
+		if s[3] == MapData.ONE_WAY:
+			rows[s[0]] = true
+	var levels: Array = rows.keys()
+	levels.append(int(m.base_pos[0].y / 32.0))  # zemin
+	levels.sort()
+	assert_true(levels.size() >= 4, "en az 3 platform katı + zemin: %s" % str(levels))
+	for i in range(1, levels.size()):
+		assert_true(levels[i] - levels[i - 1] >= 5, "katlar arası ≥5 karo: %s" % str(levels))
+	# Üç rota: zemin + orta kat + üst kat'ta yatay genişlik
+	var lanes := {}
+	for s in _surfaces(m):
+		if s[3] == MapData.ONE_WAY and s[2] - s[1] >= 6:
+			lanes[s[0]] = true
+	assert_true(lanes.size() >= 2, "orta ve üst rota")
+
+
 func test_platform_gaps_reachable():
 	var m := _load()
 	var surfaces := _surfaces(m)
@@ -111,10 +142,10 @@ func test_platform_gaps_reachable():
 			var b: Array = surfaces[j]
 			var hgap := maxi(maxi(a[1] - b[2], b[1] - a[2]) - 1, 0)
 			var vgap := absi(a[0] - b[0])
-			if hgap <= MAX_HGAP and vgap <= MAX_VGAP:
+			if hgap <= max_hgap() and vgap <= max_vgap():
 				seen[j] = true
 				queue.append(j)
-	assert_eq(seen.size(), n, "tüm yüzeyler ≤7 yatay, ≤5 dikey boşlukla bağlı")
+	assert_eq(seen.size(), n, "tüm yüzeyler zıplama sınırları içinde bağlı (yatay ≤%d, dikey ≤%d)" % [max_hgap(), max_vgap()])
 
 
 func test_all_bodies_spawn_free_on_arena_02():

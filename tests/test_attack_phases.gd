@@ -224,7 +224,7 @@ func test_dash_during_active_does_not_cancel_attack():
 	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE)
 	w.step({1: press(false, false, Vector2.ZERO, Vector2.ZERO, true)})
 	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE, "vuruş anında dash iptal etmez")
-	e.pos = Vector2(a.pos.x + 40.0, FLOOR_Y)
+	e.pos = Vector2(a.pos.x + 40.0 * Tuning.CHAR_SCALE, FLOOR_Y)
 	e.vel = Vector2.ZERO
 	run(0.05)
 	assert_eq(e.hp, 90, "saldırı dash sırasında yine isabet etti")

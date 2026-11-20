@@ -15,7 +15,7 @@ func test_swing_hits_in_arc_not_behind():
 func test_swing_out_of_range_misses():
 	make_world()
 	put(1, 0, &"chain", 400)
-	var far := put(3, 1, &"chain", 560)
+	var far := put(3, 1, &"chain", 400 + 160 * Tuning.CHAR_SCALE)
 	w.step({1: press(true, false, Vector2.RIGHT)})
 	run(0.1)
 	assert_eq(far.hp, 100)
@@ -76,7 +76,7 @@ func test_hook_on_wall_pulls_owner():
 func test_hook_misses_beyond_range():
 	make_world()
 	put(1, 0, &"chain", 200)
-	var e := put(3, 1, &"chain", 800)
+	var e := put(3, 1, &"chain", 1150)
 	w.step({1: press(false, true, Vector2.RIGHT)})
 	run(1.1)
 	assert_eq(e.hp, 100)

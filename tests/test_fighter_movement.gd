@@ -45,7 +45,7 @@ func test_runs_to_speed():
 	var m := _map()
 	var f := _fighter()
 	_run(f, m, _in(Vector2(1, 0)), 1.0)
-	assert_near(f.vel.x, 330, 1.0)
+	assert_near(f.vel.x, 330 * Tuning.CHAR_SCALE, 1.0)
 	assert_true(f.on_floor)
 
 
@@ -169,7 +169,7 @@ func test_carrier_slower():
 	var f := _fighter()
 	f.carrying = 1
 	_run(f, m, _in(Vector2(1, 0)), 1.0)
-	assert_near(f.vel.x, 330 * Tuning.CARRIER_SPEED_MULT, 1.0)
+	assert_near(f.vel.x, 330 * Tuning.CHAR_SCALE * Tuning.CARRIER_SPEED_MULT, 1.0)
 	_step(f, m, _in(Vector2(1, 0), false, true))
 	assert_near(f.dash_cd, Tuning.DASH_COOLDOWN * Tuning.CARRIER_DASH_CD_MULT, 0.05)
 
