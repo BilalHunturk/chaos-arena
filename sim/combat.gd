@@ -112,7 +112,7 @@ static func step_attack(world: World, f: Fighter, dt: float) -> void:
 		var dur := phase_duration(f, f.attack_kind, f.attack_phase)
 		if f.attack_t + _EPS < dur:
 			if f.attack_phase == PHASE_ACTIVE:
-				_active_tick(world, f)
+				_active_tick(world, f, dt)
 			return
 		f.attack_t = maxf(f.attack_t - dur, 0.0)
 		match f.attack_phase:
@@ -120,6 +120,7 @@ static func step_attack(world: World, f: Fighter, dt: float) -> void:
 				f.attack_phase = PHASE_ACTIVE
 				_enter_active(world, f)
 			PHASE_ACTIVE:
+				_root_move(world, f, f.root_left)  # kalan kayma (evre süresi 0 ise tamamı) bitişte
 				f.attack_phase = PHASE_RECOVERY
 			_:
 				f.attack_kind = &""
@@ -132,6 +133,9 @@ static func step_attack(world: World, f: Fighter, dt: float) -> void:
 static func _enter_active(world: World, f: Fighter) -> void:
 	var aim := f.attack_aim
 	world.events.append({"type": "attack", "source": f.id, "kind": f.attack_kind, "dir": aim})
+	var dur := phase_duration(f, f.attack_kind, PHASE_ACTIVE)
+	f.root_left = _root_distance(f)
+	f.root_speed = f.root_left / dur if dur > 0.0 else 0.0
 	match f.attack_kind:
 		&"combo":
 			var n: int = f.def.combo_damage.size()
@@ -148,13 +152,32 @@ static func _enter_active(world: World, f: Fighter) -> void:
 
 
 ## Vuruş anında her adım: yakın saldırılar o anki konumdan rakiplere bakar.
-static func _active_tick(world: World, f: Fighter) -> void:
+static func _active_tick(world: World, f: Fighter, dt: float) -> void:
+	_root_move(world, f, minf(f.root_left, f.root_speed * dt))
 	match f.attack_kind:
 		&"swing":
 			_melee_hit(world, f, f.def.swing_range, f.def.swing_arc_deg, f.def.swing_damage, &"swing")
 		&"combo":
 			var damages: Array = f.def.combo_damage
 			_melee_hit(world, f, f.def.combo_range + f.size().x * 0.5, f.def.combo_arc_deg, damages[f.attack_step], &"combo")
+
+
+## Bu saldırının vuruş evresinde toplam öne kayma (px); tanımsızsa 0 (atılma kendi hızıyla gider).
+static func _root_distance(f: Fighter) -> float:
+	var key := "%s_root" % f.attack_kind
+	if f.attack_kind == &"combo":
+		key = "combo%d_root" % (clampi(f.attack_step, 0, f.def.combo_damage.size() - 1) + 1)
+	return f.def.get(key, 0.0)
+
+
+## Nişan x yönünde amount px kaydırır (harita ve rakip duvarları engeller); saldıranın y'si değişmez.
+static func _root_move(world: World, f: Fighter, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	f.root_left = maxf(f.root_left - amount, 0.0)
+	var side := signf(f.attack_aim.x) if absf(f.attack_aim.x) >= 0.05 else float(f.facing)
+	var r := GridPhysics.move_box(world.map, f.pos, f.size(), Vector2(side * amount, 0.0), 1.0, world.blockers_for(f), true)
+	f.pos.x = r.pos.x
 
 
 static func _melee_hit(world: World, f: Fighter, reach: float, arc_deg: float, damage: int, kind: StringName) -> void:

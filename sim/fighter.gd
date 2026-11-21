@@ -43,6 +43,8 @@ var attack_step := 0  ## kombo vuruş indeksi
 var attack_hit_ids: Array[int] = []
 var attack_buffer := 0.0  ## sıradaki saldırı tamponu (kalan süre)
 var buffer_special := false  ## tampondaki basış özel yetenek mi
+var root_left := 0.0  ## vuruş evresinde kalan öne kayma (px; Combat)
+var root_speed := 0.0  ## vuruş evresi kayma hızı (px/sn); evre süresi 0 ise 0
 
 var pull_vel := Vector2.ZERO
 var pull_timer := 0.0
@@ -95,6 +97,8 @@ func cancel_attack() -> void:
 	attack_step = 0
 	attack_hit_ids.clear()
 	attack_buffer = 0.0
+	root_left = 0.0
+	root_speed = 0.0
 
 
 ## Karaktere özgü gövde boyutu (alt-orta noktalı kutu).

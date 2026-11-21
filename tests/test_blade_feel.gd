@@ -99,7 +99,8 @@ func test_reach_inside_hit_outside_miss():
 	var a := put(1, 0, &"blade", 300)
 	var reach: float = a.def.combo_range + a.size().x * 0.5  # merkezden uca; kılıç izinin görünür ucu da bu
 	var inside := put(3, 1, &"chain", 300 + reach - 3.0)
-	var outside := put(4, 1, &"chain", 300 + reach + 3.0)
+	# vuruş evresinde öne kayma (combo1_root) menzili o kadar öteler: dışarıdaki hedef kaymadan da 3 px uzakta
+	var outside := put(4, 1, &"chain", 300 + a.def.combo1_root + reach + 3.0)
 	w.step({1: _atk()})
 	run(0.12)
 	assert_eq(inside.hp, 90, "menzil içi vurulur")
