@@ -28,13 +28,47 @@ func test_frame_mapping():
 	for anim in ["combo1", "combo2", "combo3", "lunge"]:
 		assert_eq(_m(anim + "_windup", 0.0), "%s:0" % anim)
 		assert_eq(_m(anim + "_windup", 0.9), "%s:1" % anim)
-		assert_eq(_m(anim + "_active", 0.2), "%s:2" % anim)
+		assert_eq(_m(anim + "_active", 0.1), "%s:2" % anim)
 		assert_eq(_m(anim + "_active", 0.7), "%s:3" % anim)
 		assert_eq(_m(anim + "_recovery", 0.1), "%s:4" % anim)
 		assert_eq(_m(anim + "_recovery", 1.0), "%s:5" % anim)
 	# u aralık dışı kırpılır
 	assert_eq(_m("combo2_active", 5.0), "combo2:3")
 	assert_eq(_m("run", -1.0), "run:0")
+
+
+func test_nonlinear_timing_holds_key_poses():
+	# hazırlık: son kare süresinin ~%40'ı bekler
+	for anim in ["combo1", "combo3", "lunge", "chain_x"]:
+		assert_eq(SpriteSet.frame_index(anim, "windup", 0.0), 0)
+		assert_eq(SpriteSet.frame_index(anim, "windup", 0.59), 0)
+		assert_eq(SpriteSet.frame_index(anim, "windup", 0.61), 1)
+		assert_eq(SpriteSet.frame_index(anim, "windup", 1.0), 1)
+		# vuruş: ilk kare çok kısa (≤%25), vuruş karesi çoğunluk
+		assert_eq(SpriteSet.frame_index(anim, "active", 0.0), 2)
+		assert_eq(SpriteSet.frame_index(anim, "active", 0.26), 3)
+		assert_eq(SpriteSet.frame_index(anim, "active", 1.0), 3)
+		assert_eq(SpriteSet.frame_index(anim, "recovery", 0.0), 4)
+		assert_eq(SpriteSet.frame_index(anim, "recovery", 1.0), 5)
+	# zincirci vuruşu üç kare, toparlanma tek kare; Toprakçı atışı sonrası kare 3 → 4 → 5
+	assert_eq(SpriteSet.frame_index("swing", "active", 0.1), 2)
+	assert_eq(SpriteSet.frame_index("swing", "active", 0.5), 3)
+	assert_eq(SpriteSet.frame_index("swing", "active", 0.95), 4)
+	assert_eq(SpriteSet.frame_index("swing", "recovery", 0.0), 5)
+	assert_eq(SpriteSet.frame_index("rock", "recovery", 0.0), 3)
+	assert_eq(SpriteSet.frame_index("rock", "recovery", 0.4), 4)
+	assert_eq(SpriteSet.frame_index("rock", "recovery", 1.0), 5)
+	assert_eq(SpriteSet.frame_index("rock", "windup", 0.5), 0)
+	# her tablo için u arttıkça indeks azalmaz ve aralık içinde kalır
+	for anim in ["combo1", "swing", "rock", "wall", "lunge"]:
+		for phase in SpriteSet.PHASE_ORDER:
+			var prev := -1
+			for k in 101:
+				var i := SpriteSet.frame_index(anim, phase, k / 100.0)
+				assert_true(i >= prev and i >= 0 and i < 6, "%s %s monoton" % [anim, phase])
+				prev = i
+	# sığmayan kare sayısında eşit dilime düşer
+	assert_eq(SpriteSet.frame_index("x", "active", 0.9, 3), 1)
 
 
 func test_unknown_falls_back_idle():

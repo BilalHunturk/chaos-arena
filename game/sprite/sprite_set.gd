@@ -11,6 +11,25 @@ const LOOP_ANIMS := ["idle", "run", "fall", "dash"]  ## u ile doğrudan kare se�
 
 const SLASH_FRAMES := 4  ## kılıç izi kare sayısı
 
+## Saldırı evresi içinde doğrusal olmayan kare süreleri: anim -> evre -> [[kare, ağırlık], ...] (ağırlıklar evre süresinin
+## oranı, toplam 1). Anahtar pozlar tutulur: hazırlığın son karesi ~%40 bekler, vuruşun ilk karesi çok kısa, vuruş karesi
+## uzun; toparlanma son (dinlenme) karede durulur. "default" tablosu listelenmeyen 6 karelik saldırılara uygulanır.
+## Sim'de değil: yalnızca görüntü; evre süreleri sim'den gelir.
+const TIMING := {
+	"default": {
+		"windup": [[0, 0.6], [1, 0.4]],
+		"active": [[2, 0.25], [3, 0.75]],
+		"recovery": [[4, 0.4], [5, 0.6]],
+	},
+	"swing": {  # Zincirci: vuruş üç karede (uzanış, süpürme, bitiş); zincir ayrıca çizilir
+		"active": [[2, 0.25], [3, 0.45], [4, 0.3]],
+		"recovery": [[5, 1.0]],
+	},
+	"rock": {  # Toprakçı: fırlatış sonrası kare 3 (taşsız, hız çizgili) kısa görünür; taşı mermi taşır
+		"recovery": [[3, 0.25], [4, 0.3], [5, 0.45]],
+	},
+}
+
 static var _cache := {}
 
 var char_id: StringName
@@ -69,6 +88,29 @@ static func fx_frame_index(k: float, count: int) -> int:
 	return clampi(floori(k * count), 0, count - 1)
 
 
+## Evre içi u (0..1) → kare indeksi, TIMING tablosuna göre (u arttıkça indeks azalmaz). count: o animasyonun kare sayısı;
+## tabloda sığmayan kare varsa ya da evre bilinmiyorsa eşit dilimlere düşer. phase: "windup" | "active" | "recovery".
+static func frame_index(anim: String, phase: String, u: float, count := 6) -> int:
+	u = clampf(u, 0.0, 1.0)
+	var pi := PHASE_ORDER.find(phase)
+	var table: Dictionary = TIMING.get(anim, {})
+	var seq: Array = table.get(phase, TIMING.default.get(phase, []))
+	var ok := pi >= 0 and not seq.is_empty() and count == 6
+	if ok:
+		for e in seq:
+			if int(e[0]) >= count:
+				ok = false
+	if not ok:  # eşit dilim: kare sayısı / 3'er
+		var per: int = maxi(floori(float(count) / PHASE_ORDER.size()), 1)
+		return mini(maxi(pi, 0) * per + mini(floori(u * per), per - 1), count - 1)
+	var acc := 0.0
+	for e in seq:
+		acc += float(e[1])
+		if u < acc - 0.000001:
+			return int(e[0])
+	return int((seq[-1] as Array)[0])
+
+
 ## Klip adı + u → {"anim": String, "index": int}. counts: anim -> kare sayısı.
 ## idle/run/fall/dash doğrudan; jump yükselişte kare 1–4; <anim>_<windup|active|recovery> altı karenin 2'şerli
 ## dilimi; bilinmeyen ad idle'a düşer.
@@ -79,8 +121,7 @@ static func map_frame(clip_name: String, u: float, counts: Dictionary) -> Dictio
 		if clip_name.ends_with(suffix):
 			var base := clip_name.trim_suffix(suffix)
 			if counts.has(base) and base not in LOOP_ANIMS and base != "jump":
-				var per: int = maxi(floori(float(counts[base]) / PHASE_ORDER.size()), 1)
-				return {"anim": base, "index": mini(i * per + mini(floori(u * per), per - 1), int(counts[base]) - 1)}
+				return {"anim": base, "index": frame_index(base, PHASE_ORDER[i], u, int(counts[base]))}
 	if clip_name == "jump" and counts.has("jump"):
 		var n: int = counts.jump
 		return {"anim": "jump", "index": mini(JUMP_RISE_FIRST + mini(floori(u * JUMP_RISE_COUNT), JUMP_RISE_COUNT - 1), n - 1)}
