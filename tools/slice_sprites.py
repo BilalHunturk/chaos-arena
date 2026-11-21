@@ -62,10 +62,11 @@ CHARACTERS = {
             ),
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="turban", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="turban", ground=[0, 1, 3]),
-            "lunge_3x2": dict(cols=3, rows=2, anims=[("lunge", 0, 6)], gauge=("height", [5])),
-            "combo1_3x2": dict(cols=3, rows=2, anims=[("combo1", 0, 6)], gauge="turban"),
-            "combo2_3x2": dict(cols=3, rows=2, anims=[("combo2", 0, 6)], gauge="turban"),
-            "combo3_3x2": dict(cols=3, rows=2, anims=[("combo3", 0, 6)], gauge="turban"),
+            # 12 karelik sayfalar (4x3, ızgara çizgili): 0-3 hazırlık, 4-7 vuruş, 8-11 toparlanma
+            "lunge_4x3": dict(cols=4, rows=3, anims=[("lunge", 0, 12)], gauge="turban", grid=True),
+            "combo1_4x3": dict(cols=4, rows=3, anims=[("combo1", 0, 12)], gauge="turban", grid=True),
+            "combo2_4x3": dict(cols=4, rows=3, anims=[("combo2", 0, 12)], gauge="turban", grid=True),
+            "combo3_4x3": dict(cols=4, rows=3, anims=[("combo3", 0, 12)], gauge="turban", grid=True),
         },
         # kılıç izi: sayfa, kare sayısı, tam hilalin (3. kare) kaynaktaki uzunluğu -> fx_length oyun px
         "fx": dict(sheet="slash_fx_4x1", name="slash", cols=4, full=2, length=128.0),
@@ -73,8 +74,8 @@ CHARACTERS = {
     "earth": {  # Toprakçı: çizim sayfaları art/source/earth; ölçek göstergesi taş şapka genişliği, yer gölgeleri silinir
         "holes": True,
         "shadows": True,
-        # uçan T taşı: rock sayfası 4. karede (kaynak px kutusu); fx/rock_block.png, çapa = merkez
-        "block": dict(sheet="rock_3x2", box=(400, 650, 560, 790), name="rock_block"),
+        # uçan T taşı: rock sayfası 7. karede (kaynak px kutusu); fx/rock_block.png, çapa = merkez
+        "block": dict(sheet="rock_4x3", box=(978, 468, 1082, 540), name="rock_block"),
         "ref": "idle_4x1",
         "sheets": {
             "idle_4x1": dict(cols=4, rows=1, anims=[("idle", 0, 4)], gauge="ref"),
@@ -82,9 +83,10 @@ CHARACTERS = {
             "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge="cap", ground=[0, 1, 6, 7]),
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="cap", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="cap", ground=[0, 1, 3]),
-            # kare 3'teki uçan taş silinir (taşı mermi taşır: ekranda tek blok)
-            "rock_3x2": dict(cols=3, rows=2, anims=[("rock", 0, 6)], gauge="cap", erase_blocks=[(400, 650, 560, 790)]),
-            "wall_3x2": dict(cols=3, rows=2, anims=[("wall", 0, 6)], gauge="cap"),
+            # fırlatıştan sonraki karelerde (6-9) ayrık taş + hız çizgileri silinir (taşı mermi taşır: ekranda tek blok)
+            "rock_4x3": dict(cols=4, rows=3, anims=[("rock", 0, 12)], gauge="cap", grid=True,
+                             erase_boxes=[(960, 440, 1085, 545), (1335, 440, 1448, 545), (268, 795, 362, 885), (655, 790, 723, 845)]),
+            "wall_4x3": dict(cols=4, rows=3, anims=[("wall", 0, 12)], gauge="cap", grid=True),
         },
     },
     "chain": {  # Zincirci: çizim sayfaları art/source/chain; ölçek göstergesi sarık şeridi, savurmada gövde yüksekliği
@@ -96,10 +98,12 @@ CHARACTERS = {
             "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge="band", ground=[0, 1, 6, 7]),
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="band", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="band", ground=[0, 1, 3]),
-            "hook_3x2": dict(cols=3, rows=2, anims=[("hook", 0, 6)], gauge="band"),
+            "hook_4x3": dict(cols=4, rows=3, anims=[("hook", 0, 12)], gauge="band", grid=True),
             # zincir oyunda çizilir: boyalı zincir/topuz silinir; hands = zincirin çıktığı el (sayfa pikseli, kare başına)
-            "swing_3x2": dict(cols=3, rows=2, anims=[("swing", 0, 6)], gauge=("height", [0, 5]), strip_chain=True,
-                              hands=[(76, 242), (745, 207), (1449, 205), (118, 554), (793, 554), (1387, 552)]),
+            "swing_4x3": dict(cols=4, rows=3, anims=[("swing", 0, 12)], gauge=("height", [0, 11]), strip_chain=True, grid=True,
+                              erase_boxes=[(600, 412, 712, 482)],  # kare 5: bulanık zincir izi
+                              hands=[(130, 210), (487, 212), (855, 160), (1210, 125), (125, 490), (590, 487),
+                                     (940, 487), (1303, 515), (188, 908), (545, 915), (907, 908), (1208, 937)]),
             "swing_short_3x2": dict(cols=3, rows=2, anims=[("swing_short", 0, 6)], gauge=("height", [0, 5])),
             "swing_long_3x2": dict(cols=3, rows=2, anims=[("swing_long", 0, 6)], gauge=("height", [0, 5])),
         },
@@ -111,6 +115,7 @@ FX_SPECK_MIN = 40  # bundan küçük ayrık bileşenler atılır (piksel)
 
 BG_MIN = 244  # kenardan taşan "arka plan" eşiği (min kanal)
 HOLE_MIN = 6  # bu boyuttan büyük kapalı beyaz boşluklar arka plan sayılır (holes=True)
+GRID_PAD = 3  # ızgara çizgisi şeridi yarı genişliği (kaynak px)
 RING = 3  # yumuşak kenar halkası (kaynak px)
 
 
@@ -134,9 +139,17 @@ def remove_shadows(rgb, alpha):
     return np.where(kill, 0.0, alpha)
 
 
-def load_alpha(path, holes=False, shadows=False):
+def load_alpha(path, holes=False, shadows=False, grid=None):
     """RGB kaynak -> (rgb float, alpha float 0..1, arka plan maskesi)."""
     rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
+    if grid:  # ızgara çizgileri: hücre sınırları boyunca ince şeritler arka plan (beyaz) yapılır
+        gh, gw = rgb.shape[:2]
+        for i in range(grid[0] + 1):
+            x = int(round(i * gw / grid[0]))
+            rgb[:, max(0, x - GRID_PAD):x + GRID_PAD + 1] = 255.0
+        for j in range(grid[1] + 1):
+            y = int(round(j * gh / grid[1]))
+            rgb[max(0, y - GRID_PAD):y + GRID_PAD + 1, :] = 255.0
     mn = rgb.min(2)
     mx = rgb.max(2)
     bg_like = mn >= BG_MIN
@@ -276,12 +289,15 @@ def find_frames(alpha, cols, rows):
 
 
 def analyse_sheet(path, cols, rows, holes=False, shadows=False, sc=None):
-    rgb, alpha = load_alpha(path, holes, shadows)
     sc = sc or {}
+    rgb, alpha = load_alpha(path, holes, shadows, (cols, rows) if sc.get("grid") else None)
     if sc.get("strip_chain"):
         alpha = strip_chain(rgb, alpha)
     for box in sc.get("erase_blocks", []):
         alpha = erase_block(rgb, alpha, box)
+    for x0, y0, x1, y1 in sc.get("erase_boxes", []):  # kutudaki her şey (taş + hız çizgileri)
+        alpha = alpha.copy()
+        alpha[y0:y1, x0:x1] = 0.0
     masks = find_frames(alpha, cols, rows)
     body = body_mask(rgb, alpha)
     turb = turban_mask(rgb, alpha)
@@ -457,7 +473,7 @@ def slice_fx(src, cfg):
 
 def slice_block(src, cfg, scale, holes, shadows):
     """Kaynak karedeki uçan taş bloğunu keser (kutudaki en büyük bileşen). -> (RGBA Image, anchor)."""
-    rgb, alpha = load_alpha(os.path.join(src, cfg["sheet"] + ".webp"), holes, shadows)
+    rgb, alpha = load_alpha(os.path.join(src, cfg["sheet"] + ".webp"), holes, shadows, (4, 3))
     x0, y0, x1, y1 = cfg["box"]
     a = alpha[y0:y1, x0:x1]
     lab, n = ndi.label(a > 0.3, structure=np.ones((3, 3)))

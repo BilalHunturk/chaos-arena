@@ -4,7 +4,7 @@ extends RefCounted
 ## Kare eşlemesi saf ve statik (map_frame); dokular yalnızca örnekte yüklenir.
 
 const ROOT := "res://assets/characters/"
-const PHASE_ORDER := ["windup", "active", "recovery"]  ## 6 karelik saldırıda sırayla 0–1 / 2–3 / 4–5
+const PHASE_ORDER := ["windup", "active", "recovery"]  ## 12 karelik saldırıda sırayla 0–3 / 4–7 / 8–11
 const JUMP_RISE_FIRST := 1  ## zıplama karelerinden yükselişte kullanılan ilk kare
 const JUMP_RISE_COUNT := 4  ## yükseliş kare sayısı (1–4)
 const LOOP_ANIMS := ["idle", "run", "fall", "dash"]  ## u ile doğrudan kare seçilen döngü/akış klipleri
@@ -12,21 +12,18 @@ const LOOP_ANIMS := ["idle", "run", "fall", "dash"]  ## u ile doğrudan kare se�
 const SLASH_FRAMES := 4  ## kılıç izi kare sayısı
 
 ## Saldırı evresi içinde doğrusal olmayan kare süreleri: anim -> evre -> [[kare, ağırlık], ...] (ağırlıklar evre süresinin
-## oranı, toplam 1). Anahtar pozlar tutulur: hazırlığın son karesi ~%40 bekler, vuruşun ilk karesi çok kısa, vuruş karesi
-## uzun; toparlanma son (dinlenme) karede durulur. "default" tablosu listelenmeyen 6 karelik saldırılara uygulanır.
-## Sim'de değil: yalnızca görüntü; evre süreleri sim'den gelir.
+## oranı, toplam 1). 12 kare: 0–3 hazırlık, 4–7 vuruş, 8–11 toparlanma. Hazırlık son (anahtar) pozda durur, vuruşta bulanık
+## (smear) kare en kısa, temas pozu en uzun; toparlanma yavaşlayarak durulur. "default" tablosu listelenmeyen saldırılara
+## uygulanır. Sim'de değil: yalnızca görüntü; evre süreleri sim'den gelir.
+const ATTACK_FRAMES := 12  ## saldırı kare sayısı (evre başına 4)
 const TIMING := {
 	"default": {
-		"windup": [[0, 0.6], [1, 0.4]],
-		"active": [[2, 0.25], [3, 0.75]],
-		"recovery": [[4, 0.4], [5, 0.6]],
+		"windup": [[0, 0.18], [1, 0.2], [2, 0.22], [3, 0.4]],
+		"active": [[4, 0.2], [5, 0.1], [6, 0.4], [7, 0.3]],
+		"recovery": [[8, 0.18], [9, 0.2], [10, 0.24], [11, 0.38]],
 	},
-	"swing": {  # Zincirci: vuruş üç karede (uzanış, süpürme, bitiş); zincir ayrıca çizilir
-		"active": [[2, 0.25], [3, 0.45], [4, 0.3]],
-		"recovery": [[5, 1.0]],
-	},
-	"rock": {  # Toprakçı: fırlatış sonrası kare 3 (taşsız, hız çizgili) kısa görünür; taşı mermi taşır
-		"recovery": [[3, 0.25], [4, 0.3], [5, 0.45]],
+	"combo3": {  # tepeden ağır savurma: tepe pozu biraz daha uzun tutulur
+		"windup": [[0, 0.14], [1, 0.16], [2, 0.2], [3, 0.5]],
 	},
 }
 
@@ -92,12 +89,12 @@ static func fx_frame_index(k: float, count: int) -> int:
 
 ## Evre içi u (0..1) → kare indeksi, TIMING tablosuna göre (u arttıkça indeks azalmaz). count: o animasyonun kare sayısı;
 ## tabloda sığmayan kare varsa ya da evre bilinmiyorsa eşit dilimlere düşer. phase: "windup" | "active" | "recovery".
-static func frame_index(anim: String, phase: String, u: float, count := 6) -> int:
+static func frame_index(anim: String, phase: String, u: float, count := ATTACK_FRAMES) -> int:
 	u = clampf(u, 0.0, 1.0)
 	var pi := PHASE_ORDER.find(phase)
 	var table: Dictionary = TIMING.get(anim, {})
 	var seq: Array = table.get(phase, TIMING.default.get(phase, []))
-	var ok := pi >= 0 and not seq.is_empty() and count == 6
+	var ok := pi >= 0 and not seq.is_empty() and count == ATTACK_FRAMES
 	if ok:
 		for e in seq:
 			if int(e[0]) >= count:
@@ -114,8 +111,8 @@ static func frame_index(anim: String, phase: String, u: float, count := 6) -> in
 
 
 ## Klip adı + u → {"anim": String, "index": int}. counts: anim -> kare sayısı.
-## idle/run/fall/dash doğrudan; jump yükselişte kare 1–4; <anim>_<windup|active|recovery> altı karenin 2'şerli
-## dilimi; bilinmeyen ad idle'a düşer.
+## idle/run/fall/dash doğrudan; jump yükselişte kare 1–4; <anim>_<windup|active|recovery> 12 karenin 4'erli
+## dilimi (TIMING); bilinmeyen ad idle'a düşer.
 static func map_frame(clip_name: String, u: float, counts: Dictionary) -> Dictionary:
 	u = clampf(u, 0.0, 1.0)
 	for i in PHASE_ORDER.size():

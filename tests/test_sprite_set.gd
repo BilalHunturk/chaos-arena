@@ -2,7 +2,7 @@ extends TestCase
 ## SpriteSet kare eşlemesi (saf, ekransız) ve kare kümesi yükleme.
 
 const COUNTS := {"idle": 4, "run": 8, "jump": 8, "fall": 4, "dash": 4,
-	"combo1": 6, "combo2": 6, "combo3": 6, "lunge": 6}
+	"combo1": 12, "combo2": 12, "combo3": 12, "lunge": 12}
 
 
 func _m(clip: String, u: float) -> String:
@@ -24,49 +24,50 @@ func test_frame_mapping():
 	assert_eq(_m("jump", 0.3), "jump:2")
 	assert_eq(_m("jump", 0.6), "jump:3")
 	assert_eq(_m("jump", 1.0), "jump:4")
-	# saldırılar: 6 kare, evre başına iki
+	# saldırılar: 12 kare, evre başına dört (zamanlama tablosu)
 	for anim in ["combo1", "combo2", "combo3", "lunge"]:
 		assert_eq(_m(anim + "_windup", 0.0), "%s:0" % anim)
-		assert_eq(_m(anim + "_windup", 0.9), "%s:1" % anim)
-		assert_eq(_m(anim + "_active", 0.1), "%s:2" % anim)
-		assert_eq(_m(anim + "_active", 0.7), "%s:3" % anim)
-		assert_eq(_m(anim + "_recovery", 0.1), "%s:4" % anim)
-		assert_eq(_m(anim + "_recovery", 1.0), "%s:5" % anim)
+		assert_eq(_m(anim + "_windup", 0.99), "%s:3" % anim)
+		assert_eq(_m(anim + "_active", 0.0), "%s:4" % anim)
+		assert_eq(_m(anim + "_active", 0.2), "%s:5" % anim, "bulanık kare")
+		assert_eq(_m(anim + "_active", 0.6), "%s:6" % anim)
+		assert_eq(_m(anim + "_active", 0.95), "%s:7" % anim)
+		assert_eq(_m(anim + "_recovery", 0.0), "%s:8" % anim)
+		assert_eq(_m(anim + "_recovery", 1.0), "%s:11" % anim)
 	# u aralık dışı kırpılır
-	assert_eq(_m("combo2_active", 5.0), "combo2:3")
+	assert_eq(_m("combo2_active", 5.0), "combo2:7")
 	assert_eq(_m("run", -1.0), "run:0")
 
 
 func test_nonlinear_timing_holds_key_poses():
-	# hazırlık: son kare süresinin ~%40'ı bekler
-	for anim in ["combo1", "combo3", "lunge", "chain_x"]:
+	for anim in ["combo1", "combo3", "lunge", "swing", "rock", "wall", "hook", "chain_x"]:
+		# hazırlık son pozda durur: son kare süresinin >= %35'i
 		assert_eq(SpriteSet.frame_index(anim, "windup", 0.0), 0)
-		assert_eq(SpriteSet.frame_index(anim, "windup", 0.59), 0)
-		assert_eq(SpriteSet.frame_index(anim, "windup", 0.61), 1)
-		assert_eq(SpriteSet.frame_index(anim, "windup", 1.0), 1)
-		# vuruş: ilk kare çok kısa (≤%25), vuruş karesi çoğunluk
-		assert_eq(SpriteSet.frame_index(anim, "active", 0.0), 2)
-		assert_eq(SpriteSet.frame_index(anim, "active", 0.26), 3)
-		assert_eq(SpriteSet.frame_index(anim, "active", 1.0), 3)
-		assert_eq(SpriteSet.frame_index(anim, "recovery", 0.0), 4)
-		assert_eq(SpriteSet.frame_index(anim, "recovery", 1.0), 5)
-	# zincirci vuruşu üç kare, toparlanma tek kare; Toprakçı atışı sonrası kare 3 → 4 → 5
-	assert_eq(SpriteSet.frame_index("swing", "active", 0.1), 2)
-	assert_eq(SpriteSet.frame_index("swing", "active", 0.5), 3)
-	assert_eq(SpriteSet.frame_index("swing", "active", 0.95), 4)
-	assert_eq(SpriteSet.frame_index("swing", "recovery", 0.0), 5)
-	assert_eq(SpriteSet.frame_index("rock", "recovery", 0.0), 3)
-	assert_eq(SpriteSet.frame_index("rock", "recovery", 0.4), 4)
-	assert_eq(SpriteSet.frame_index("rock", "recovery", 1.0), 5)
-	assert_eq(SpriteSet.frame_index("rock", "windup", 0.5), 0)
-	# her tablo için u arttıkça indeks azalmaz ve aralık içinde kalır
-	for anim in ["combo1", "swing", "rock", "wall", "lunge"]:
+		assert_eq(SpriteSet.frame_index(anim, "windup", 0.6), 3, anim)
+		assert_eq(SpriteSet.frame_index(anim, "windup", 1.0), 3)
+		# vuruş: bulanık kare (5) en kısa, temas karesi (6) en uzun
+		assert_eq(SpriteSet.frame_index(anim, "active", 0.0), 4)
+		assert_eq(SpriteSet.frame_index(anim, "active", 0.25), 5)
+		assert_eq(SpriteSet.frame_index(anim, "active", 0.35), 6)
+		assert_eq(SpriteSet.frame_index(anim, "active", 1.0), 7)
+		assert_eq(SpriteSet.frame_index(anim, "recovery", 0.0), 8)
+		assert_eq(SpriteSet.frame_index(anim, "recovery", 1.0), 11)
+	# combo3 tepe pozunu daha uzun tutar
+	assert_eq(SpriteSet.frame_index("combo3", "windup", 0.55), 3)
+	assert_eq(SpriteSet.frame_index("combo1", "windup", 0.55), 2)
+	# her tablo için u arttıkça indeks azalmaz, evre kendi kare aralığında kalır, her kare görünür
+	for anim in ["combo1", "combo3", "swing", "rock", "wall", "lunge", "hook"]:
+		var pi := 0
 		for phase in SpriteSet.PHASE_ORDER:
 			var prev := -1
+			var seen := {}
 			for k in 101:
 				var i := SpriteSet.frame_index(anim, phase, k / 100.0)
-				assert_true(i >= prev and i >= 0 and i < 6, "%s %s monoton" % [anim, phase])
+				assert_true(i >= prev and i >= pi * 4 and i < pi * 4 + 4, "%s %s monoton" % [anim, phase])
 				prev = i
+				seen[i] = true
+			assert_eq(seen.size(), 4, "%s %s dört kare" % [anim, phase])
+			pi += 1
 	# sığmayan kare sayısında eşit dilime düşer
 	assert_eq(SpriteSet.frame_index("x", "active", 0.9, 3), 1)
 
@@ -112,7 +113,7 @@ func test_chain_set_loads_all_anims():
 	assert_true(SpriteSet.exists(&"chain"))
 	var s := SpriteSet.for_char(&"chain")
 	assert_true(s != null)
-	var want := {"idle": 4, "fall": 4, "dash": 4, "run": 8, "jump": 8, "hook": 6, "swing": 6, "swing_short": 6, "swing_long": 6}
+	var want := {"idle": 4, "fall": 4, "dash": 4, "run": 8, "jump": 8, "hook": 12, "swing": 12, "swing_short": 6, "swing_long": 6}
 	for anim in want:
 		var frames: Array = s.anims.get(StringName(anim), [])
 		assert_eq(frames.size(), want[anim], "kare sayısı " + anim)
@@ -123,15 +124,15 @@ func test_chain_set_loads_all_anims():
 		assert_true(f.texture != null, clip)
 		if clip.begins_with("swing") or clip.begins_with("hook"):
 			assert_eq(f.anim, clip.split("_")[0], clip + " eşlendi")
-	assert_eq(s.frame_for("swing_active", 0.2).index, 2)
-	assert_eq(s.frame_for("hook_recovery", 0.1).index, 4)
+	assert_eq(s.frame_for("swing_active", 0.2).index, 5)
+	assert_eq(s.frame_for("hook_recovery", 0.1).index, 8)
 
 
 func test_earth_set_loads_all_anims():
 	assert_true(SpriteSet.exists(&"earth"))
 	var s := SpriteSet.for_char(&"earth")
 	assert_true(s != null)
-	var want := {"idle": 4, "fall": 4, "dash": 4, "run": 8, "jump": 8, "rock": 6, "wall": 6}
+	var want := {"idle": 4, "fall": 4, "dash": 4, "run": 8, "jump": 8, "rock": 12, "wall": 12}
 	for anim in want:
 		var frames: Array = s.anims.get(StringName(anim), [])
 		assert_eq(frames.size(), want[anim], "kare sayısı " + anim)
@@ -142,8 +143,8 @@ func test_earth_set_loads_all_anims():
 		assert_true(f.texture != null, clip)
 		if clip.begins_with("rock") or clip.begins_with("wall"):
 			assert_eq(f.anim, clip.split("_")[0], clip + " eşlendi")
-	assert_eq(s.frame_for("rock_active", 0.2).index, 2)
-	assert_eq(s.frame_for("wall_recovery", 0.9).index, 5)
+	assert_eq(s.frame_for("rock_active", 0.2).index, 5)
+	assert_eq(s.frame_for("wall_recovery", 0.9).index, 11)
 	var blk: Array = s.fx.get(&"rock_block", [])
 	assert_eq(blk.size(), 1, "taş bloğu")
 	assert_true(blk[0].texture != null)
@@ -151,9 +152,7 @@ func test_earth_set_loads_all_anims():
 
 func test_chain_swing_frames_have_hand_points_and_no_painted_chain():
 	var s := SpriteSet.for_char(&"chain")
-	for i in 6:
-		var f := s.frame_for("swing_active", 0.0) if i == 0 else s.frame_for("swing_recovery", 0.0)
-		assert_true((f.hand as Vector2).is_finite(), "swing karesi el noktası")
+	assert_eq((s.anims[&"swing"] as Array).size(), 12)
 	for e in s.anims[&"swing"]:
 		assert_true((e.hand as Vector2).is_finite())
 		# zincir silindi: tuval küçük (boyalı zincir ~200 px uzatıyordu)
@@ -163,9 +162,12 @@ func test_chain_swing_frames_have_hand_points_and_no_painted_chain():
 	assert_true(not (b.hand as Vector2).is_finite())
 
 
-func test_earth_rock_frame_after_spawn_has_no_block():
-	# kare 3 (fırlatış sonrası) bloksuz kesildi: ilk kareden (bloklu) belirgin dar
+func test_earth_rock_frames_after_release_have_no_block():
+	# kare 6–9 (fırlatış sonrası) bloksuz kesildi: bloklu kare 4'ten belirgin dar
 	var s := SpriteSet.for_char(&"earth")
 	var rock: Array = s.anims[&"rock"]
-	assert_eq(rock.size(), 6)
-	assert_eq(SpriteSet.frame_index("rock", "recovery", 0.0), 3, "toparlanma bloksuz kareyle açılır")
+	assert_eq(rock.size(), 12)
+	var held: int = rock[4].texture.get_image().get_used_rect().size.x
+	for i in [6, 7, 8, 9]:
+		var w: int = rock[i].texture.get_image().get_used_rect().size.x
+		assert_true(w < held - 10, "kare %d bloksuz (%d < %d)" % [i, w, held])

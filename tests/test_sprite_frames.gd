@@ -3,7 +3,7 @@ extends TestCase
 
 const DIR := "res://assets/characters/blade/"
 const COUNTS := {"idle": 4, "run": 8, "jump": 8, "fall": 4, "dash": 4,
-	"combo1": 6, "combo2": 6, "combo3": 6, "lunge": 6}
+	"combo1": 12, "combo2": 12, "combo3": 12, "lunge": 12}
 
 
 func _load_json() -> Dictionary:

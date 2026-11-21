@@ -40,25 +40,37 @@
    {"file": "dash_3.png", "anchor": [82, 89]}
   ],
   "rock": [
-   {"file": "rock_0.png", "anchor": [59, 109]},
-   {"file": "rock_1.png", "anchor": [59, 109]},
-   {"file": "rock_2.png", "anchor": [59, 109]},
-   {"file": "rock_3.png", "anchor": [59, 109]},
-   {"file": "rock_4.png", "anchor": [59, 109]},
-   {"file": "rock_5.png", "anchor": [59, 109]}
+   {"file": "rock_0.png", "anchor": [65, 117]},
+   {"file": "rock_1.png", "anchor": [65, 117]},
+   {"file": "rock_2.png", "anchor": [65, 117]},
+   {"file": "rock_3.png", "anchor": [65, 117]},
+   {"file": "rock_4.png", "anchor": [65, 117]},
+   {"file": "rock_5.png", "anchor": [65, 117]},
+   {"file": "rock_6.png", "anchor": [65, 117]},
+   {"file": "rock_7.png", "anchor": [65, 117]},
+   {"file": "rock_8.png", "anchor": [65, 117]},
+   {"file": "rock_9.png", "anchor": [65, 117]},
+   {"file": "rock_10.png", "anchor": [65, 117]},
+   {"file": "rock_11.png", "anchor": [65, 117]}
   ],
   "wall": [
-   {"file": "wall_0.png", "anchor": [58, 91]},
-   {"file": "wall_1.png", "anchor": [58, 91]},
-   {"file": "wall_2.png", "anchor": [58, 91]},
-   {"file": "wall_3.png", "anchor": [58, 91]},
-   {"file": "wall_4.png", "anchor": [58, 91]},
-   {"file": "wall_5.png", "anchor": [58, 91]}
+   {"file": "wall_0.png", "anchor": [52, 105]},
+   {"file": "wall_1.png", "anchor": [52, 105]},
+   {"file": "wall_2.png", "anchor": [52, 105]},
+   {"file": "wall_3.png", "anchor": [52, 105]},
+   {"file": "wall_4.png", "anchor": [52, 105]},
+   {"file": "wall_5.png", "anchor": [52, 105]},
+   {"file": "wall_6.png", "anchor": [52, 105]},
+   {"file": "wall_7.png", "anchor": [52, 105]},
+   {"file": "wall_8.png", "anchor": [52, 105]},
+   {"file": "wall_9.png", "anchor": [52, 105]},
+   {"file": "wall_10.png", "anchor": [52, 105]},
+   {"file": "wall_11.png", "anchor": [52, 105]}
   ]
  },
  "fx": {
   "rock_block": [
-   {"file": "fx/rock_block.png", "anchor": [17.5, 14.0]}
+   {"file": "fx/rock_block.png", "anchor": [15.5, 11.5]}
   ]
  }
 }

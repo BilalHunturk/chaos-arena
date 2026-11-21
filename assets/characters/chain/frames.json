@@ -40,20 +40,32 @@
    {"file": "dash_3.png", "anchor": [57, 78]}
   ],
   "hook": [
-   {"file": "hook_0.png", "anchor": [29, 90]},
-   {"file": "hook_1.png", "anchor": [29, 90]},
-   {"file": "hook_2.png", "anchor": [29, 90]},
-   {"file": "hook_3.png", "anchor": [29, 90]},
-   {"file": "hook_4.png", "anchor": [29, 90]},
-   {"file": "hook_5.png", "anchor": [29, 90]}
+   {"file": "hook_0.png", "anchor": [38, 105]},
+   {"file": "hook_1.png", "anchor": [38, 105]},
+   {"file": "hook_2.png", "anchor": [38, 105]},
+   {"file": "hook_3.png", "anchor": [38, 105]},
+   {"file": "hook_4.png", "anchor": [38, 105]},
+   {"file": "hook_5.png", "anchor": [38, 105]},
+   {"file": "hook_6.png", "anchor": [38, 105]},
+   {"file": "hook_7.png", "anchor": [38, 105]},
+   {"file": "hook_8.png", "anchor": [38, 105]},
+   {"file": "hook_9.png", "anchor": [38, 105]},
+   {"file": "hook_10.png", "anchor": [38, 105]},
+   {"file": "hook_11.png", "anchor": [38, 105]}
   ],
   "swing": [
-   {"file": "swing_0.png", "anchor": [42, 100], "hand": [26.2, 51.7]},
-   {"file": "swing_1.png", "anchor": [42, 100], "hand": [30.2, 17.3]},
-   {"file": "swing_2.png", "anchor": [42, 100], "hand": [88.3, 15.3]},
-   {"file": "swing_3.png", "anchor": [42, 100], "hand": [76.5, 54.7]},
-   {"file": "swing_4.png", "anchor": [42, 100], "hand": [82.4, 54.7]},
-   {"file": "swing_5.png", "anchor": [42, 100], "hand": [24.3, 52.7]}
+   {"file": "swing_0.png", "anchor": [42, 99], "hand": [24.1, 52.1]},
+   {"file": "swing_1.png", "anchor": [42, 99], "hand": [22.4, 53.0]},
+   {"file": "swing_2.png", "anchor": [42, 99], "hand": [22.4, 30.8]},
+   {"file": "swing_3.png", "anchor": [42, 99], "hand": [18.5, 15.9]},
+   {"file": "swing_4.png", "anchor": [42, 99], "hand": [19.8, 17.1]},
+   {"file": "swing_5.png", "anchor": [42, 99], "hand": [86.3, 15.9]},
+   {"file": "swing_6.png", "anchor": [42, 99], "hand": [82.5, 15.9]},
+   {"file": "swing_7.png", "anchor": [42, 99], "hand": [87.6, 27.8]},
+   {"file": "swing_8.png", "anchor": [42, 99], "hand": [71.4, 41.0]},
+   {"file": "swing_9.png", "anchor": [42, 99], "hand": [68.0, 44.0]},
+   {"file": "swing_10.png", "anchor": [42, 99], "hand": [64.2, 40.6]},
+   {"file": "swing_11.png", "anchor": [42, 99], "hand": [24.9, 53.0]}
   ],
   "swing_short": [
    {"file": "swing_short_0.png", "anchor": [51, 126]},
