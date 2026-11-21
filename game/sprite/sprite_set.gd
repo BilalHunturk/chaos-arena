@@ -20,7 +20,7 @@ var _fx_length := {}  ## efekt adı -> tam efektin tuval içindeki uzunluğu (pi
 
 
 static func exists(id: StringName) -> bool:
-	return _cache.has(id) or FileAccess.file_exists("%s%s/frames.json" % [ROOT, id])
+	return (_cache.has(id) and _cache[id] != null) or FileAccess.file_exists("%s%s/frames.json" % [ROOT, id])
 
 
 ## Karakterin kare kümesi; çizimi yoksa null. Önbellekli.

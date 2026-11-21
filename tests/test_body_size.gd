@@ -35,7 +35,7 @@ func test_char_scale_applied():
 	assert_eq(CharacterDefs.get_def(&"chain").body_size, Vector2(35, 84))
 	assert_eq(CharacterDefs.get_def(&"earth").body_size, Vector2(63, 70))
 	assert_near(CharacterDefs.get_def(&"blade").run_speed, 380.0 * 1.75, 0.01)
-	assert_near(CharacterDefs.get_def(&"chain").swing_range, 110.0 * 1.75, 0.01)
+	assert_near(CharacterDefs.get_def(&"chain").swing_range, 114.0 * 1.75, 0.01)
 	assert_near(Tuning.DASH_SPEED, 1400.0 * 1.75, 0.01)
 	assert_eq(Tuning.DASH_TIME, 0.14, "süreler değişmez")
 	# Zıplama yüksekliği ≈ eskinin 1,75 katı (eski: 760²/(2·2200) ≈ 131 px)

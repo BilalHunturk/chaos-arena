@@ -8,7 +8,8 @@ const DEFS := {
 	&"chain": {  # Zincirli savaşçı — orta/yakın menzil, kaçanı yakalar
 		"name": "Zincirci",
 		"hp": 100, "run_speed": 330.0 * Tuning.CHAR_SCALE, "body_size": Vector2(35, 84),
-		"swing_damage": 14, "swing_range": 110.0 * Tuning.CHAR_SCALE, "swing_arc_deg": 100.0, "swing_cd": 0.45,
+		# Vuruş alanı çizime uyarlı: topuz ≈ 200 px uzanır, −9°..+31° süpürür (+~20° pay)
+		"swing_damage": 14, "swing_range": 114.0 * Tuning.CHAR_SCALE, "swing_arc_deg": 64.0, "swing_cd": 0.45,
 		"swing_windup": 0.08, "swing_active": 0.08, "swing_recovery": 0.14,
 		"hook_speed": 1500.0 * Tuning.CHAR_SCALE, "hook_range": 330.0 * Tuning.CHAR_SCALE, "hook_cd": 5.0, "hook_pull_speed": 1100.0 * Tuning.CHAR_SCALE,
 		"hook_damage": 5, "hook_max_pull_time": 0.4, "hook_stop_gap": 40.0 * Tuning.CHAR_SCALE, "hook_radius": 4.0 * Tuning.CHAR_SCALE,

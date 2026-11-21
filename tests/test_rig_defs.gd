@@ -200,9 +200,9 @@ static func _mace_far(rig: RigDef, xf: Dictionary, center: Vector2) -> Vector2:
 ## Savurma vuruşunda topuz swing_range'e kadar uzanır ve nişan çevresinde geniş yay süpürür.
 func test_chain_swing_mace_sweeps_range():
 	var rig := CharacterRigs.get_rig(&"chain")
-	var def := CharacterDefs.get_def(&"chain")
-	var reach: float = def.swing_range / Tuning.CHAR_SCALE  # iskelet ölçeksiz uzayda
-	var half_arc: float = def.swing_arc_deg * 0.5
+	# Zincirci artık çizimle gösterilir (vuruş alanı çizime uyarlandı); iskelet dosyası eski 110 px / 100° sayılarıyla sınanır.
+	var reach := 110.0  # iskelet ölçeksiz uzayda
+	var half_arc := 50.0
 	var center := Vector2(0, -rig.body_size.y * 0.5 / Tuning.CHAR_SCALE)
 	var clip: AnimClip = rig.clips[&"swing_active"]
 	var far := Vector2.ZERO

@@ -45,7 +45,7 @@ PAD = 1  # tuval kenar boşluğu (oyun pikseli)
 # Karakter başına sayfa tablosu.
 #  anims : (ad, ilk_kare, kare_sayısı) sayfadaki sıralı karelere dilim
 #  gauge : "ref" (ölçek referansı), ("height", [kare...]) yerde duran kareler,
-#          "turban" (sarık genişliği oranı)
+#          "band" (sarık şeridi alanı), "turban" (sarık genişliği oranı)
 #  ground: yere basan kare indeksleri (sayfa içi); verilmezse satırın en alt
 #          noktasına yakın olanlar otomatik seçilir
 CHARACTERS = {
@@ -69,16 +69,32 @@ CHARACTERS = {
         # kılıç izi: sayfa, kare sayısı, tam hilalin (3. kare) kaynaktaki uzunluğu -> fx_length oyun px
         "fx": dict(sheet="slash_fx_4x1", name="slash", cols=4, full=2, length=128.0),
     },
+    "chain": {  # Zincirci: çizim sayfaları art/source/chain; ölçek göstergesi sarık şeridi, savurmada gövde yüksekliği
+        "holes": True,
+        "ref": "idle_4x1",
+        "sheets": {
+            "idle_4x1": dict(cols=4, rows=1, anims=[("idle", 0, 4)], gauge="ref"),
+            "run_4x2": dict(cols=4, rows=2, anims=[("run", 0, 8)], gauge="band"),
+            "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge="band", ground=[0, 1, 6, 7]),
+            "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="band", ground=[]),
+            "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="band", ground=[0, 1, 3]),
+            "hook_3x2": dict(cols=3, rows=2, anims=[("hook", 0, 6)], gauge="band"),
+            "swing_3x2": dict(cols=3, rows=2, anims=[("swing", 0, 6)], gauge=("height", [0, 5])),
+            "swing_short_3x2": dict(cols=3, rows=2, anims=[("swing_short", 0, 6)], gauge=("height", [0, 5])),
+            "swing_long_3x2": dict(cols=3, rows=2, anims=[("swing_long", 0, 6)], gauge=("height", [0, 5])),
+        },
+    },
 }
 
 FX_ALPHA_MIN = 10  # bunun altındaki alfa toz sayılır (0..255)
 FX_SPECK_MIN = 40  # bundan küçük ayrık bileşenler atılır (piksel)
 
 BG_MIN = 244  # kenardan taşan "arka plan" eşiği (min kanal)
+HOLE_MIN = 6  # bu boyuttan büyük kapalı beyaz boşluklar arka plan sayılır (holes=True)
 RING = 3  # yumuşak kenar halkası (kaynak px)
 
 
-def load_alpha(path):
+def load_alpha(path, holes=False):
     """RGB kaynak -> (rgb float, alpha float 0..1, arka plan maskesi)."""
     rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
     mn = rgb.min(2)
@@ -88,6 +104,9 @@ def load_alpha(path):
     edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
     edge = edge[edge != 0]
     bg = np.isin(lab, edge)
+    if holes:  # figürün içinde kalan beyaz boşluklar (şal/kol arası) da arka plandır
+        sz = ndi.sum(bg_like, lab, range(1, lab.max() + 1))
+        bg |= np.isin(lab, [i + 1 for i in range(len(sz)) if sz[i] >= HOLE_MIN])
     near = ndi.binary_dilation(bg, iterations=RING) & ~bg
     d = np.maximum(254.0 - mn, 2.5 * (mx - mn))
     ring_a = np.clip((d - 6.0) / 34.0, 0.0, 1.0)
@@ -116,6 +135,12 @@ def turban_mask(rgb, alpha):
     chroma = rgb.max(2) - rgb.min(2)
     m = (r >= 200) & (g >= 185) & (b >= 140) & (chroma >= 14) & (chroma <= 70) & (r >= g) & (g >= b) & (alpha > 0.9)
     return ndi.binary_opening(m, iterations=2)
+
+
+def band_mask(rgb, alpha):
+    """Sarığın altın şeridi (Zincirci ölçek göstergesi)."""
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return (r > 150) & (g > 90) & (g < 190) & (b < 110) & (r - b > 80) & (alpha > 0.9)
 
 
 def find_frames(alpha, cols, rows):
@@ -161,11 +186,12 @@ def find_frames(alpha, cols, rows):
     return out
 
 
-def analyse_sheet(path, cols, rows):
-    rgb, alpha = load_alpha(path)
+def analyse_sheet(path, cols, rows, holes=False):
+    rgb, alpha = load_alpha(path, holes)
     masks = find_frames(alpha, cols, rows)
     body = body_mask(rgb, alpha)
     turb = turban_mask(rgb, alpha)
+    band = band_mask(rgb, alpha)
     frames = []
     for m in masks:
         ys, xs = np.nonzero(m)
@@ -179,8 +205,10 @@ def analyse_sheet(path, cols, rows):
             sz = ndi.sum(turb & m, tl, range(1, tn + 1))
             tys, txs = np.nonzero(tl == (int(np.argmax(sz)) + 1))
             tw = txs.max() - txs.min() + 1
+        bl, bn = ndi.label(band & m)
+        band_a = float(np.sqrt(ndi.sum(band & m, bl, range(1, bn + 1)).max())) if bn else 0.0
         frames.append(dict(
-            mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
+            band_a=band_a, mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
             top=top, bottom=bottom, bx=bx, by=by, turban_w=tw,
         ))
     return rgb, alpha, frames
@@ -207,6 +235,9 @@ def sheet_scales(cfg_char, data):
         frames = data[name][2]
         if g == "ref":
             s = ref_scale
+        elif g == "band":  # sarık altın şeridi alanının kare kökü (ölçek göstergesi)
+            ba = float(np.median([f["band_a"] for f in frames]))
+            s = ref_scale * float(np.median([f["band_a"] for f in fr])) / ba
         elif g == "turban":
             tw = float(np.median([f["turban_w"] for f in frames]))
             s = ref_scale * ref_turban / tw
@@ -361,7 +392,7 @@ def run(char, contact=None):
     os.makedirs(out, exist_ok=True)
     data = {}
     for name, sc in cfg["sheets"].items():
-        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"])
+        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"], cfg.get("holes", False))
     scales = sheet_scales(cfg, data)
     result = {"scale": round(float(scales[cfg["ref"]]), 6), "anims": {}}
     preview = {}

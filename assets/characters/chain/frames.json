@@ -1,0 +1,75 @@
+{
+ "scale": 0.158367,
+ "anims": {
+  "idle": [
+   {"file": "idle_0.png", "anchor": [22, 99]},
+   {"file": "idle_1.png", "anchor": [22, 99]},
+   {"file": "idle_2.png", "anchor": [22, 99]},
+   {"file": "idle_3.png", "anchor": [22, 99]}
+  ],
+  "run": [
+   {"file": "run_0.png", "anchor": [57, 97]},
+   {"file": "run_1.png", "anchor": [57, 97]},
+   {"file": "run_2.png", "anchor": [57, 97]},
+   {"file": "run_3.png", "anchor": [57, 97]},
+   {"file": "run_4.png", "anchor": [57, 97]},
+   {"file": "run_5.png", "anchor": [57, 97]},
+   {"file": "run_6.png", "anchor": [57, 97]},
+   {"file": "run_7.png", "anchor": [57, 97]}
+  ],
+  "jump": [
+   {"file": "jump_0.png", "anchor": [30, 109]},
+   {"file": "jump_1.png", "anchor": [30, 109]},
+   {"file": "jump_2.png", "anchor": [30, 109]},
+   {"file": "jump_3.png", "anchor": [30, 109]},
+   {"file": "jump_4.png", "anchor": [30, 109]},
+   {"file": "jump_5.png", "anchor": [30, 109]},
+   {"file": "jump_6.png", "anchor": [30, 109]},
+   {"file": "jump_7.png", "anchor": [30, 109]}
+  ],
+  "fall": [
+   {"file": "fall_0.png", "anchor": [43, 107]},
+   {"file": "fall_1.png", "anchor": [43, 107]},
+   {"file": "fall_2.png", "anchor": [43, 107]},
+   {"file": "fall_3.png", "anchor": [43, 107]}
+  ],
+  "dash": [
+   {"file": "dash_0.png", "anchor": [57, 78]},
+   {"file": "dash_1.png", "anchor": [57, 78]},
+   {"file": "dash_2.png", "anchor": [57, 78]},
+   {"file": "dash_3.png", "anchor": [57, 78]}
+  ],
+  "hook": [
+   {"file": "hook_0.png", "anchor": [29, 90]},
+   {"file": "hook_1.png", "anchor": [29, 90]},
+   {"file": "hook_2.png", "anchor": [29, 90]},
+   {"file": "hook_3.png", "anchor": [29, 90]},
+   {"file": "hook_4.png", "anchor": [29, 90]},
+   {"file": "hook_5.png", "anchor": [29, 90]}
+  ],
+  "swing": [
+   {"file": "swing_0.png", "anchor": [52, 124]},
+   {"file": "swing_1.png", "anchor": [52, 124]},
+   {"file": "swing_2.png", "anchor": [52, 124]},
+   {"file": "swing_3.png", "anchor": [52, 124]},
+   {"file": "swing_4.png", "anchor": [52, 124]},
+   {"file": "swing_5.png", "anchor": [52, 124]}
+  ],
+  "swing_short": [
+   {"file": "swing_short_0.png", "anchor": [51, 126]},
+   {"file": "swing_short_1.png", "anchor": [51, 126]},
+   {"file": "swing_short_2.png", "anchor": [51, 126]},
+   {"file": "swing_short_3.png", "anchor": [51, 126]},
+   {"file": "swing_short_4.png", "anchor": [51, 126]},
+   {"file": "swing_short_5.png", "anchor": [51, 126]}
+  ],
+  "swing_long": [
+   {"file": "swing_long_0.png", "anchor": [54, 186]},
+   {"file": "swing_long_1.png", "anchor": [54, 186]},
+   {"file": "swing_long_2.png", "anchor": [54, 186]},
+   {"file": "swing_long_3.png", "anchor": [54, 186]},
+   {"file": "swing_long_4.png", "anchor": [54, 186]},
+   {"file": "swing_long_5.png", "anchor": [54, 186]}
+  ]
+ }
+}

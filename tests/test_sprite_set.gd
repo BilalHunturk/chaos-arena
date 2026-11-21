@@ -49,14 +49,14 @@ func test_unknown_falls_back_idle():
 
 func test_blade_set_loads_and_frames_resolve():
 	assert_true(SpriteSet.exists(&"blade"))
-	assert_true(not SpriteSet.exists(&"chain"))
-	assert_true(SpriteSet.for_char(&"chain") == null)
+	assert_true(not SpriteSet.exists(&"earth"))
+	assert_true(SpriteSet.for_char(&"earth") == null)
 	var s := SpriteSet.for_char(&"blade")
 	assert_true(s != null)
 	for clip in ["idle", "run", "jump", "fall", "dash", "combo3_recovery", "lunge_active", "swing_windup"]:
 		var f := s.frame_for(clip, 0.5)
 		assert_true(f.texture != null, clip)
-	assert_true(RigCache.view_kind(&"blade") == RigCache.KIND_SPRITE and RigCache.view_kind(&"earth") == RigCache.KIND_RIG)
+	assert_true(RigCache.view_kind(&"blade") == RigCache.KIND_SPRITE and RigCache.view_kind(&"chain") == RigCache.KIND_SPRITE and RigCache.view_kind(&"earth") == RigCache.KIND_RIG)
 
 
 func test_blade_slash_fx_loads():
@@ -72,3 +72,22 @@ func test_blade_slash_fx_loads():
 	assert_eq(SpriteSet.fx_frame_index(0.5, 4), 2)
 	assert_eq(SpriteSet.fx_frame_index(1.0, 4), 3, "k=1 son kareye kırpılır")
 	assert_eq(SpriteSet.fx_frame_index(-1.0, 4), 0)
+
+
+func test_chain_set_loads_all_anims():
+	assert_true(SpriteSet.exists(&"chain"))
+	var s := SpriteSet.for_char(&"chain")
+	assert_true(s != null)
+	var want := {"idle": 4, "fall": 4, "dash": 4, "run": 8, "jump": 8, "hook": 6, "swing": 6, "swing_short": 6, "swing_long": 6}
+	for anim in want:
+		var frames: Array = s.anims.get(StringName(anim), [])
+		assert_eq(frames.size(), want[anim], "kare sayısı " + anim)
+		for e in frames:
+			assert_true(e.texture != null, "doku " + anim)
+	for clip in ["idle", "run", "jump", "fall", "dash", "swing_windup", "swing_active", "swing_recovery", "hook_windup", "hook_active", "hook_recovery"]:
+		var f := s.frame_for(clip, 0.5)
+		assert_true(f.texture != null, clip)
+		if clip.begins_with("swing") or clip.begins_with("hook"):
+			assert_eq(f.anim, clip.split("_")[0], clip + " eşlendi")
+	assert_eq(s.frame_for("swing_active", 0.2).index, 2)
+	assert_eq(s.frame_for("hook_recovery", 0.1).index, 4)
