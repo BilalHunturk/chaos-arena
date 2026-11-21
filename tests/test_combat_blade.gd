@@ -8,11 +8,11 @@ func test_combo_damage_sequence():
 	var hits: Array[int] = []
 	for k in 3:
 		w.step({1: press(true, false, Vector2.RIGHT)})
-		run(0.1)  # hazırlık + vuruş anı
+		run(0.1 * S)  # hazırlık + vuruş anı
 		hits.append(e.hp)
 		e.pos = Vector2(450, FLOOR_Y)  # geri tepmeyi sıfırla
 		e.vel = Vector2.ZERO
-		run(0.2)
+		run(0.2 * S)
 	assert_eq(hits, [90, 80, 62] as Array[int])
 
 
@@ -21,15 +21,15 @@ func test_combo_resets_after_window():
 	put(1, 0, &"blade", 400)
 	var e := put(3, 1, &"chain", 450)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
+	run(0.1 * S)
 	e.pos = Vector2(450, FLOOR_Y)
-	run(0.2)
+	run(0.2 * S)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
+	run(0.1 * S)
 	e.pos = Vector2(450, FLOOR_Y)
-	run(0.6)
+	run(0.6 * S)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
+	run(0.1 * S)
 	assert_eq(e.hp, 70, "üçüncü vuruş kombo sıfırlandığı için 10")
 
 

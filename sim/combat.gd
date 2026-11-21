@@ -78,10 +78,15 @@ static func phase_duration(f: Fighter, kind: StringName, phase: int) -> float:
 	if kind == &"combo":  # vuruşa özgü süre: combo1/2/3
 		key = "combo%d_%s" % [clampi(f.attack_step, 0, f.def.combo_damage.size() - 1) + 1, _PHASE_NAMES[phase]]
 	if f.def.has(key):
-		return f.def[key]
+		return f.def[key] * Tuning.ATTACK_TIME_SCALE
 	if kind == &"lunge" and phase == PHASE_ACTIVE:
-		return f.def.lunge_time
+		return lunge_duration(f)
 	return 0.0
+
+
+## Atılma vuruşunun süresi (saldırı süre ölçeği uygulanmış).
+static func lunge_duration(f: Fighter) -> float:
+	return f.def.lunge_time * Tuning.ATTACK_TIME_SCALE
 
 
 ## Saldırıyı başlatır: hazırlık evresi, bekleme süresi, nişan kaydı.
@@ -142,8 +147,8 @@ static func _enter_active(world: World, f: Fighter) -> void:
 			f.combo_step = (f.attack_step + 1) % n
 			f.combo_timer = f.def.combo_window
 		&"lunge":
-			f.lunge_timer = f.def.lunge_time
-			f.lunge_vel = aim * (f.def.lunge_distance / f.def.lunge_time)
+			f.lunge_timer = lunge_duration(f)
+			f.lunge_vel = aim * (f.def.lunge_distance / lunge_duration(f))
 			f.lunging = true
 			f.lunge_hit = false
 		&"hook": _hook(world, f, aim)

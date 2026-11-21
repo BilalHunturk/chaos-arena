@@ -7,7 +7,7 @@ func test_swing_hits_in_arc_not_behind():
 	var front := put(3, 1, &"chain", 480)
 	var back := put(4, 1, &"chain", 320)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)  # hazırlık + vuruş anı
+	run(0.1 * S)  # hazırlık + vuruş anı
 	assert_eq(front.hp, 86, "öndeki vuruldu")
 	assert_eq(back.hp, 100, "arkadaki vurulmadı")
 
@@ -17,7 +17,7 @@ func test_swing_out_of_range_misses():
 	put(1, 0, &"chain", 400)
 	var far := put(3, 1, &"chain", 400 + 160 * Tuning.CHAR_SCALE)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
+	run(0.1 * S)
 	assert_eq(far.hp, 100)
 
 
@@ -27,7 +27,7 @@ func test_swing_cooldown():
 	var e := put(3, 1, &"chain", 480)
 	w.step({1: press(true, false, Vector2.RIGHT)})
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
+	run(0.1 * S)
 	assert_eq(e.hp, 86, "bekleme süresinde ikinci vuruş yok")
 
 
@@ -37,7 +37,7 @@ func test_aim_zero_uses_facing():
 	a.facing = -1
 	var left := put(3, 1, &"chain", 320)
 	w.step({1: press(true)})
-	run(0.1)
+	run(0.1 * S)
 	assert_eq(left.hp, 86)
 
 
@@ -102,7 +102,7 @@ func test_hook_in_flight_survives_owner_character_switch():
 	put(1, 0, &"chain", 300)
 	var e := put(3, 1, &"chain", 550)
 	w.step({1: press(false, true, Vector2.RIGHT)})
-	run(0.12)  # kanca hazırlıktan çıkıp uçuşta
+	run(0.12 * S)  # kanca hazırlıktan çıkıp uçuşta
 	w.fighters.erase(1)
 	put(1, 0, &"earth", 300)
 	run(0.55)

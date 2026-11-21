@@ -187,7 +187,7 @@ func _setup_capture_race(enemy_attacks: bool) -> void:
 	foe.attack = enemy_attacks
 	foe.aim = Vector2.LEFT
 	# Hazırlık: saldırı başlar, taşıyıcı henüz yerinde (kapma menzili dışında).
-	var windup_steps := ceili(CharacterDefs.get_def(&"chain").swing_windup * Tuning.TICK_RATE - 0.001)
+	var windup_steps := ceili(Combat.phase_duration(red, &"swing", Combat.PHASE_WINDUP) * Tuning.TICK_RATE - 0.001)
 	w.step({2: foe})
 	for i in windup_steps - 1:
 		_place(blue, start)

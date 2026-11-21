@@ -228,9 +228,9 @@ static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
 
 ## Üç evre klibi: anahtar dizileri hazır (_key) verilir.
 static func _attack(rig: RigDef, anim: String, durs: Array, windup: Array, active: Array, recovery: Array) -> void:
-	rig.clips[StringName(anim + "_windup")] = _clip(float(durs[0]), false, windup)
-	rig.clips[StringName(anim + "_active")] = _clip(float(durs[1]), false, active)
-	rig.clips[StringName(anim + "_recovery")] = _clip(float(durs[2]), false, recovery)
+	rig.clips[StringName(anim + "_windup")] = _clip(float(durs[0]) * Tuning.ATTACK_TIME_SCALE, false, windup)
+	rig.clips[StringName(anim + "_active")] = _clip(float(durs[1]) * Tuning.ATTACK_TIME_SCALE, false, active)
+	rig.clips[StringName(anim + "_recovery")] = _clip(float(durs[2]) * Tuning.ATTACK_TIME_SCALE, false, recovery)
 
 
 # --- Poz çevirici -------------------------------------------------------------

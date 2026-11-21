@@ -66,7 +66,7 @@ func test_lunge_active_beats_dash():
 	f.attack_t = 0.05
 	var s := AnimSelect.select(f, 0.0)
 	assert_eq(s.name, "lunge_active")
-	assert_near(s.u, 0.05 / f.def.lunge_time, 0.001)
+	assert_near(s.u, 0.05 / Combat.lunge_duration(f), 0.001)
 
 
 func test_instant_phase_u_is_one():

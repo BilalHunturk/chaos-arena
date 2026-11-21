@@ -7,6 +7,8 @@ const FLOOR_Y := 13 * 32
 const WALL_LEFT := 20 * 32
 const WALL_RIGHT := 21 * 32
 
+const S := Tuning.ATTACK_TIME_SCALE  ## saldırı süre çarpanı: testlerde literal süreler bununla çarpılır
+
 var w: World
 
 

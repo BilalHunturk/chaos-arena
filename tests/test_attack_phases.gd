@@ -35,9 +35,9 @@ func test_rock_spawns_after_windup():
 	put(1, 0, &"earth", 300)
 	put(3, 1, &"chain", 900)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.05)
+	run(0.05 * S)
 	assert_eq(w.projectiles.size(), 0, "hazırlıkta mermi yok")
-	run(0.06)
+	run(0.06 * S)
 	assert_eq(w.projectiles.size(), 1, "hazırlık bitince mermi var")
 
 
@@ -220,7 +220,7 @@ func test_dash_during_active_does_not_cancel_attack():
 	var a := put(1, 0, &"blade", 400)
 	var e := put(3, 1, &"chain", 900)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.05)
+	run(0.05 * S)
 	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE)
 	w.step({1: press(false, false, Vector2.ZERO, Vector2.ZERO, true)})
 	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE, "vuruş anında dash iptal etmez")

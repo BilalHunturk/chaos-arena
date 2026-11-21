@@ -292,14 +292,14 @@ static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
 ## alçak hazırlıklara kılıç tepeden ve arkadan dolaşarak gider.
 static func _attack(rig: RigDef, anim: String, durs: Array, windup: Dictionary, mid_t: float, mid: Dictionary,
 		strike: Dictionary, settle: Dictionary, strike_ease := "out") -> void:
-	rig.clips[StringName(anim + "_windup")] = _clip(durs[0], false,
+	rig.clips[StringName(anim + "_windup")] = _clip(durs[0] * Tuning.ATTACK_TIME_SCALE, false,
 		[_key(0.0, GUARD), _key(0.6, windup, "out"), _key(1.0, windup)])
-	rig.clips[StringName(anim + "_active")] = _clip(durs[1], false,
+	rig.clips[StringName(anim + "_active")] = _clip(durs[1] * Tuning.ATTACK_TIME_SCALE, false,
 		[_key(0.0, windup), _key(mid_t, mid, "out"), _key(1.0, strike, strike_ease)])
 	# Koruma pozu, kılıç açısı yerleşme pozuna en yakın tur katına kaydırılarak (görünüş aynı, geri sarma yok)
 	var turn := roundf((float(settle.arm[2]) - float(GUARD.arm[2])) / 360.0) * 360.0
 	var guard_end := _with(GUARD, {"arm": [GUARD.arm[0], GUARD.arm[1], float(GUARD.arm[2]) + turn]})
-	rig.clips[StringName(anim + "_recovery")] = _clip(durs[2], false,
+	rig.clips[StringName(anim + "_recovery")] = _clip(durs[2] * Tuning.ATTACK_TIME_SCALE, false,
 		[_key(0.0, strike), _key(0.35, settle, "out"), _key(1.0, guard_end, "inout")])
 
 
