@@ -40,6 +40,7 @@ from scipy import ndimage as ndi
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 REF_HEIGHT_PX = 97.0  # bekleme figürü (sarık tepesi -> ayak); kılıçla tuval ≈ 107 px
+CAP_BAND = 0.22  # taş şapka şeridi: figür yüksekliğinin üst %22'si (Toprakçı ölçek göstergesi)
 PAD = 1  # tuval kenar boşluğu (oyun pikseli)
 
 # Karakter başına sayfa tablosu.
@@ -69,6 +70,22 @@ CHARACTERS = {
         # kılıç izi: sayfa, kare sayısı, tam hilalin (3. kare) kaynaktaki uzunluğu -> fx_length oyun px
         "fx": dict(sheet="slash_fx_4x1", name="slash", cols=4, full=2, length=128.0),
     },
+    "earth": {  # Toprakçı: çizim sayfaları art/source/earth; ölçek göstergesi taş şapka genişliği, yer gölgeleri silinir
+        "holes": True,
+        "shadows": True,
+        # uçan T taşı: rock sayfası 4. karede (kaynak px kutusu); fx/rock_block.png, çapa = merkez
+        "block": dict(sheet="rock_3x2", box=(400, 650, 560, 790), name="rock_block"),
+        "ref": "idle_4x1",
+        "sheets": {
+            "idle_4x1": dict(cols=4, rows=1, anims=[("idle", 0, 4)], gauge="ref"),
+            "run_4x2": dict(cols=4, rows=2, anims=[("run", 0, 8)], gauge="cap"),
+            "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge="cap", ground=[0, 1, 6, 7]),
+            "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="cap", ground=[]),
+            "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="cap", ground=[0, 1, 3]),
+            "rock_3x2": dict(cols=3, rows=2, anims=[("rock", 0, 6)], gauge="cap"),
+            "wall_3x2": dict(cols=3, rows=2, anims=[("wall", 0, 6)], gauge="cap"),
+        },
+    },
     "chain": {  # Zincirci: çizim sayfaları art/source/chain; ölçek göstergesi sarık şeridi, savurmada gövde yüksekliği
         "holes": True,
         "ref": "idle_4x1",
@@ -94,7 +111,27 @@ HOLE_MIN = 6  # bu boyuttan büyük kapalı beyaz boşluklar arka plan sayılır
 RING = 3  # yumuşak kenar halkası (kaynak px)
 
 
-def load_alpha(path, holes=False):
+SHADOW_CHROMA = 30  # yer gölgesi: düşük doygunluklu gri-kahve (toz ve karakter daha doygun)
+SHADOW_MIN_V = 110  # gölge en az bu parlaklıkta (koyu yüz/gölgeli kıvrımlar korunur)
+SHADOW_MIN_W = 30  # gölge lekesinin en az genişliği (kaynak px)
+SHADOW_FLAT = 0.4  # yükseklik/genişlik üst sınırı (yassı elips)
+
+
+def remove_shadows(rgb, alpha):
+    """Yassı, düşük doygunluklu yer gölgesi lekelerini siler (alfa -> 0)."""
+    chroma = rgb.max(2) - rgb.min(2)
+    cm = (alpha > 0) & (chroma <= SHADOW_CHROMA) & (rgb.max(2) < 236) & (rgb.max(2) >= SHADOW_MIN_V)
+    lab, n = ndi.label(cm, structure=np.ones((3, 3)))
+    kill = np.zeros(cm.shape, bool)
+    for i, (sy, sx) in enumerate(ndi.find_objects(lab)):
+        w, h = sx.stop - sx.start, sy.stop - sy.start
+        if w >= SHADOW_MIN_W and h <= SHADOW_FLAT * w:
+            kill |= lab == (i + 1)
+    kill = ndi.binary_dilation(kill, iterations=3)
+    return np.where(kill, 0.0, alpha)
+
+
+def load_alpha(path, holes=False, shadows=False):
     """RGB kaynak -> (rgb float, alpha float 0..1, arka plan maskesi)."""
     rgb = np.asarray(Image.open(path).convert("RGB")).astype(np.float32)
     mn = rgb.min(2)
@@ -118,6 +155,8 @@ def load_alpha(path, holes=False):
     a3 = np.maximum(alpha, 1e-3)[..., None]
     fixed = np.clip((rgb - 255.0 * (1.0 - a3)) / a3, 0, 255)
     rgb = np.where(near[..., None], fixed, rgb)
+    if shadows:
+        alpha = remove_shadows(rgb, alpha)
     return rgb, alpha
 
 
@@ -186,8 +225,8 @@ def find_frames(alpha, cols, rows):
     return out
 
 
-def analyse_sheet(path, cols, rows, holes=False):
-    rgb, alpha = load_alpha(path, holes)
+def analyse_sheet(path, cols, rows, holes=False, shadows=False):
+    rgb, alpha = load_alpha(path, holes, shadows)
     masks = find_frames(alpha, cols, rows)
     body = body_mask(rgb, alpha)
     turb = turban_mask(rgb, alpha)
@@ -207,8 +246,10 @@ def analyse_sheet(path, cols, rows, holes=False):
             tw = txs.max() - txs.min() + 1
         bl, bn = ndi.label(band & m)
         band_a = float(np.sqrt(ndi.sum(band & m, bl, range(1, bn + 1)).max())) if bn else 0.0
+        sel = ys < ys.min() + CAP_BAND * (ys.max() - ys.min())
+        cap_w = float(xs[sel].max() - xs[sel].min() + 1)
         frames.append(dict(
-            band_a=band_a, mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
+            cap_w=cap_w, band_a=band_a, mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
             top=top, bottom=bottom, bx=bx, by=by, turban_w=tw,
         ))
     return rgb, alpha, frames
@@ -229,6 +270,7 @@ def sheet_scales(cfg_char, data):
     ref_h = float(np.median([f["bottom"] - f["top"] + 1 for f in fr]))
     ref_scale = REF_HEIGHT_PX / ref_h
     ref_turban = float(np.median([f["turban_w"] for f in fr]))
+    ref_cap = float(np.median([f["cap_w"] for f in fr]))
     scales = {}
     for name, cfg in cfg_char["sheets"].items():
         g = cfg["gauge"]
@@ -238,6 +280,8 @@ def sheet_scales(cfg_char, data):
         elif g == "band":  # sarık altın şeridi alanının kare kökü (ölçek göstergesi)
             ba = float(np.median([f["band_a"] for f in frames]))
             s = ref_scale * float(np.median([f["band_a"] for f in fr])) / ba
+        elif g == "cap":  # taş şapka şeridi genişliği (medyan) bekleme ile aynı olacak şekilde
+            s = ref_scale * ref_cap / float(np.median([f["cap_w"] for f in frames]))
         elif g == "turban":
             tw = float(np.median([f["turban_w"] for f in frames]))
             s = ref_scale * ref_turban / tw
@@ -356,6 +400,30 @@ def slice_fx(src, cfg):
     return imgs
 
 
+def slice_block(src, cfg, scale, holes, shadows):
+    """Kaynak karedeki uçan taş bloğunu keser (kutudaki en büyük bileşen). -> (RGBA Image, anchor)."""
+    rgb, alpha = load_alpha(os.path.join(src, cfg["sheet"] + ".webp"), holes, shadows)
+    x0, y0, x1, y1 = cfg["box"]
+    a = alpha[y0:y1, x0:x1]
+    lab, n = ndi.label(a > 0.3, structure=np.ones((3, 3)))
+    sz = ndi.sum(a > 0.3, lab, range(1, n + 1))
+    keep = ndi.binary_dilation(lab == (int(np.argmax(sz)) + 1), iterations=RING + 1)
+    a = np.where(keep, a, 0.0)
+    ys, xs = np.nonzero(a > 0)
+    bx0, by0, bx1, by1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    sub_a = a[by0:by1, bx0:bx1]
+    sub_rgb = rgb[y0:y1, x0:x1][by0:by1, bx0:bx1]
+    pm = np.concatenate([sub_rgb * sub_a[..., None], sub_a[..., None] * 255.0], axis=2)
+    nw = max(1, int(round((bx1 - bx0) * scale)))
+    nh = max(1, int(round((by1 - by0) * scale)))
+    rs = [np.asarray(Image.fromarray(pm[..., k].astype(np.float32)).resize((nw, nh), Image.LANCZOS)) for k in range(4)]
+    al = np.clip(rs[3], 0, 255)
+    col = np.stack(rs[:3], -1)
+    col = np.where(al[..., None] > 0.5, col / np.maximum(al[..., None], 1e-3) * 255.0, 0)
+    im = Image.fromarray(np.dstack([np.clip(col, 0, 255), al]).astype(np.uint8))
+    return im, (nw / 2.0, nh / 2.0)
+
+
 def contact_sheet(anims, path):
     """Tüm kareler yan yana, çapa noktası kırmızı çarpı; koyu zeminde."""
     rows = []
@@ -392,7 +460,7 @@ def run(char, contact=None):
     os.makedirs(out, exist_ok=True)
     data = {}
     for name, sc in cfg["sheets"].items():
-        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"], cfg.get("holes", False))
+        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"], cfg.get("holes", False), cfg.get("shadows", False))
     scales = sheet_scales(cfg, data)
     result = {"scale": round(float(scales[cfg["ref"]]), 6), "anims": {}}
     preview = {}
@@ -413,10 +481,18 @@ def run(char, contact=None):
             preview[anim] = imgs
             print("  %-7s %d kare, tuval %dx%d" % (anim, len(imgs), imgs[0][0].width, imgs[0][0].height))
     fx = cfg.get("fx")
+    blk = cfg.get("block")
+    if blk:
+        os.makedirs(os.path.join(out, "fx"), exist_ok=True)
+        im, anc = slice_block(src, blk, scales[blk["sheet"]], cfg.get("holes", False), cfg.get("shadows", False))
+        fn = "fx/%s.png" % blk["name"]
+        im.save(os.path.join(out, fn), optimize=True)
+        result["fx"] = {blk["name"]: [{"file": fn, "anchor": [anc[0], anc[1]]}]}
+        print("  blok %s: %dx%d" % (blk["name"], im.width, im.height))
     if fx:
         os.makedirs(os.path.join(out, "fx"), exist_ok=True)
         fimgs = slice_fx(src, fx)
-        result["fx"] = {fx["name"]: [], fx["name"] + "_length": fx["length"]}
+        result.setdefault("fx", {}).update({fx["name"]: [], fx["name"] + "_length": fx["length"]})
         for i, (im, anc) in enumerate(fimgs):
             fn = "fx/%s_%d.png" % (fx["name"], i)
             im.save(os.path.join(out, fn), optimize=True)

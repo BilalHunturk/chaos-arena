@@ -49,14 +49,14 @@ func test_unknown_falls_back_idle():
 
 func test_blade_set_loads_and_frames_resolve():
 	assert_true(SpriteSet.exists(&"blade"))
-	assert_true(not SpriteSet.exists(&"earth"))
-	assert_true(SpriteSet.for_char(&"earth") == null)
+	assert_true(not SpriteSet.exists(&"nonexistent"))
+	assert_true(SpriteSet.for_char(&"nonexistent") == null)
 	var s := SpriteSet.for_char(&"blade")
 	assert_true(s != null)
 	for clip in ["idle", "run", "jump", "fall", "dash", "combo3_recovery", "lunge_active", "swing_windup"]:
 		var f := s.frame_for(clip, 0.5)
 		assert_true(f.texture != null, clip)
-	assert_true(RigCache.view_kind(&"blade") == RigCache.KIND_SPRITE and RigCache.view_kind(&"chain") == RigCache.KIND_SPRITE and RigCache.view_kind(&"earth") == RigCache.KIND_RIG)
+	assert_true(RigCache.view_kind(&"blade") == RigCache.KIND_SPRITE and RigCache.view_kind(&"chain") == RigCache.KIND_SPRITE and RigCache.view_kind(&"earth") == RigCache.KIND_SPRITE and RigCache.view_kind(&"nonexistent") == RigCache.KIND_RIG)
 
 
 func test_blade_slash_fx_loads():
@@ -91,3 +91,25 @@ func test_chain_set_loads_all_anims():
 			assert_eq(f.anim, clip.split("_")[0], clip + " eşlendi")
 	assert_eq(s.frame_for("swing_active", 0.2).index, 2)
 	assert_eq(s.frame_for("hook_recovery", 0.1).index, 4)
+
+
+func test_earth_set_loads_all_anims():
+	assert_true(SpriteSet.exists(&"earth"))
+	var s := SpriteSet.for_char(&"earth")
+	assert_true(s != null)
+	var want := {"idle": 4, "fall": 4, "dash": 4, "run": 8, "jump": 8, "rock": 6, "wall": 6}
+	for anim in want:
+		var frames: Array = s.anims.get(StringName(anim), [])
+		assert_eq(frames.size(), want[anim], "kare sayısı " + anim)
+		for e in frames:
+			assert_true(e.texture != null, "doku " + anim)
+	for clip in ["idle", "run", "jump", "fall", "dash", "rock_windup", "rock_active", "rock_recovery", "wall_windup", "wall_active", "wall_recovery"]:
+		var f := s.frame_for(clip, 0.5)
+		assert_true(f.texture != null, clip)
+		if clip.begins_with("rock") or clip.begins_with("wall"):
+			assert_eq(f.anim, clip.split("_")[0], clip + " eşlendi")
+	assert_eq(s.frame_for("rock_active", 0.2).index, 2)
+	assert_eq(s.frame_for("wall_recovery", 0.9).index, 5)
+	var blk: Array = s.fx.get(&"rock_block", [])
+	assert_eq(blk.size(), 1, "taş bloğu")
+	assert_true(blk[0].texture != null)

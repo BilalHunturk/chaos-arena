@@ -9,7 +9,7 @@ func test_sizes_per_character():
 	var e := put(3, 1, &"earth", 500)
 	assert_eq(b.size(), Vector2(38, 77))
 	assert_eq(c.size(), Vector2(35, 84))
-	assert_eq(e.size(), Vector2(63, 70))
+	assert_eq(e.size(), Vector2(76, 84))
 	for f in [b, c, e]:
 		assert_eq(f.rect().size, f.size())
 		assert_near(f.center().y, f.pos.y - f.size().y * 0.5, 0.001)
@@ -19,7 +19,7 @@ func test_earth_collides_with_its_width():
 	make_world(true)
 	var e := put(1, 0, &"earth", 400)
 	run(1.5, {1: press(false, false, Vector2.ZERO, Vector2(1, 0))})
-	assert_near(e.pos.x + 31.5, WALL_LEFT, 1.0, "sağ kenar duvar kenarında")
+	assert_near(e.pos.x + 38.0, WALL_LEFT, 1.0, "sağ kenar duvar kenarında")
 
 
 func test_tempo_constants():
@@ -33,7 +33,7 @@ func test_char_scale_applied():
 	assert_eq(Tuning.CHAR_SCALE, 1.75)
 	assert_eq(CharacterDefs.get_def(&"blade").body_size, Vector2(38, 77))
 	assert_eq(CharacterDefs.get_def(&"chain").body_size, Vector2(35, 84))
-	assert_eq(CharacterDefs.get_def(&"earth").body_size, Vector2(63, 70))
+	assert_eq(CharacterDefs.get_def(&"earth").body_size, Vector2(76, 84))
 	assert_near(CharacterDefs.get_def(&"blade").run_speed, 380.0 * 1.75, 0.01)
 	assert_near(CharacterDefs.get_def(&"chain").swing_range, 114.0 * 1.75, 0.01)
 	assert_near(Tuning.DASH_SPEED, 1400.0 * 1.75, 0.01)

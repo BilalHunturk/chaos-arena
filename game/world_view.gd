@@ -8,6 +8,7 @@ extends Node2D
 const TILE_TOP_H := 4.0  ## karo üst açık kenar kalınlığı
 const BEAM_H := 8.0  ## tek yönlü platform kirişi kalınlığı
 const ROCK_SPIN := 9.0  ## havadaki taşın dönüş hızı (rad/sn)
+const ROCK_BLOCK_SCALE := 1.0  ## çizimli taş bloğunun doku ölçeği (1 = kaynak kareyle aynı boyut)
 const T_BAR_H := 0.42  ## T bloğunda üst çubuğun yüksekliği (blok yüksekliği oranı)
 const T_STEM_W := 0.46  ## T bloğunda gövdenin genişliği (blok genişliği oranı)
 const DEBUG_BODY := Color(0.1, 0.8, 0.3, 0.8)
@@ -513,9 +514,25 @@ func _draw_projectiles() -> void:
 		# taş: küçük, dönen T bloğu (Toprakçı'nın elindeki taşla aynı biçim), takım taş tonunda
 		var team: int = p.team
 		var size: float = p.radius * 2.2
+		var blk := _rock_block()
+		if not blk.is_empty():  # Toprakçı çizimli: çizilmiş taş bloğu, dönerek
+			var tex: Texture2D = blk.texture
+			var ts := tex.get_size() * ROCK_BLOCK_SCALE
+			draw_set_transform(pos, _time * ROCK_SPIN + p.id)
+			draw_texture_rect(tex, Rect2(-ts * 0.5, ts), false, Palette.stone_light(team).lerp(Color.WHITE, 0.75))
+			draw_set_transform(Vector2.ZERO, 0.0)
+			continue
 		var poly := _t_poly(pos, size, size, _time * ROCK_SPIN + p.id)
 		draw_colored_polygon(poly, Palette.stone_light(team))
 		draw_polyline(poly + PackedVector2Array([poly[0]]), Palette.TEAM_BODY[team], 2.0)
+
+
+## Çizimli Toprakçı'nın taş bloğu karesi ({texture, anchor}); çizim yoksa boş.
+func _rock_block() -> Dictionary:
+	var ss := SpriteSet.for_char(&"earth")
+	if ss == null or not ss.fx.has(&"rock_block"):
+		return {}
+	return (ss.fx[&"rock_block"] as Array)[0]
 
 
 ## Efekt katmanı (iskeletlerin üstünde): izler, yay, parçalar, kıvılcım, kanca zinciri, can çubukları.

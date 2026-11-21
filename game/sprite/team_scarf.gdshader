@@ -4,7 +4,7 @@ shader_type canvas_item;
 uniform vec4 team_color : source_color = vec4(0.16, 0.41, 0.91, 1.0);
 uniform vec4 flash_color : source_color = vec4(1.0, 0.96, 0.88, 1.0);
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
-uniform float hue_min = 0.472;  // 170°
+uniform float hue_min = 0.417;  // 150° (Toprakçı göğüs taşı yeşilimsi turkuaz: 156–172°)
 uniform float hue_max = 0.542;  // 195°
 uniform float min_sat = 0.35;
 

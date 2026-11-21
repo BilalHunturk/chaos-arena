@@ -17,7 +17,7 @@ const DEFS := {
 	},
 	&"earth": {  # Toprak büken — uzak menzil, bölge kontrolü
 		"name": "Toprakçı",
-		"hp": 85, "run_speed": 320.0 * Tuning.CHAR_SCALE, "body_size": Vector2(63, 70),
+		"hp": 85, "run_speed": 320.0 * Tuning.CHAR_SCALE, "body_size": Vector2(76, 84),
 		"rock_damage": 16, "rock_speed": 900.0 * Tuning.CHAR_SCALE, "rock_radius": 10.0 * Tuning.CHAR_SCALE, "rock_cd": 0.5, "rock_range": 1000.0 * Tuning.CHAR_SCALE,
 		"rock_windup": 0.10, "rock_active": 0.0, "rock_recovery": 0.12,
 		"wall_size": Vector2(32, 96) * Tuning.CHAR_SCALE, "wall_life": 4.0, "wall_gap": 14.0 * Tuning.CHAR_SCALE, "wall_cd": 7.0,
