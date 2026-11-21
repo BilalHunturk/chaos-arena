@@ -7,6 +7,14 @@ uniform float flash : hint_range(0.0, 1.0) = 0.0;
 uniform float hue_min = 0.417;  // 150° (Toprakçı göğüs taşı yeşilimsi turkuaz: 156–172°)
 uniform float hue_max = 0.542;  // 195°
 uniform float min_sat = 0.35;
+// Kılıç izi taraması (reveal_len > 0 iken): iz, köke uzaklığa (reveal_x0..+reveal_len px) göre açılır;
+// baş (reveal_head) keskin, arkasında reveal_width kadar kuyruk tek yönde sönümlenir.
+uniform float reveal_len = 0.0;
+uniform float reveal_x0 = 0.0;
+uniform float reveal_head = 1.0;
+uniform float reveal_tail_end = 0.0;
+uniform float reveal_width = 0.4;
+uniform float reveal_alpha = 1.0;
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -34,5 +42,10 @@ void fragment() {
 	vec3 recolored = hsv2rgb(vec3(t.x, clamp(t.y * (0.6 + 0.4 * hsv.y), 0.0, 1.0), hsv.z));
 	vec3 rgb = mix(tex.rgb, recolored, m);
 	rgb = mix(rgb, flash_color.rgb, flash);
-	COLOR = vec4(rgb, tex.a);
+	float a = tex.a;
+	if (reveal_len > 0.0) {
+		float x = (UV.x / TEXTURE_PIXEL_SIZE.x - reveal_x0) / reveal_len;
+		a *= step(x, reveal_head) * clamp((x - reveal_tail_end) / reveal_width, 0.0, 1.0) * reveal_alpha;
+	}
+	COLOR = vec4(rgb, a);
 }

@@ -27,7 +27,10 @@ const DEFS := {
 		"name": "Kılıççı",
 		"hp": 100, "run_speed": 380.0 * Tuning.CHAR_SCALE, "body_size": Vector2(38, 77),  # 22×44 × 1,75 (38,5 → 38)
 		"combo_damage": [10, 10, 18], "combo_range": 60.0 * Tuning.CHAR_SCALE, "combo_hit_cd": 0.18, "combo_window": 0.5, "combo_arc_deg": 120.0,
-		"combo_windup": 0.05, "combo_active": 0.06, "combo_recovery": 0.08,
+		# Vuruşa özgü evreler: 1 hızlı yatay, 2 yükselen, 3 ağır bitirici (en uzun toparlanma)
+		"combo1_windup": 0.04, "combo1_active": 0.06, "combo1_recovery": 0.07,
+		"combo2_windup": 0.05, "combo2_active": 0.06, "combo2_recovery": 0.08,
+		"combo3_windup": 0.08, "combo3_active": 0.07, "combo3_recovery": 0.16,
 		"lunge_damage": 28, "lunge_distance": 220.0 * Tuning.CHAR_SCALE, "lunge_time": 0.15, "lunge_cd": 5.0,
 		"lunge_windup": 0.06, "lunge_recovery": 0.10,  # lunge_active yok: lunge_time kullanılır
 	},

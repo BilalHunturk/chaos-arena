@@ -48,6 +48,7 @@ const FLAG_SIZE := Vector2(12, 12)  ## düşen bayrağın çarpışma kutusu (al
 
 # Mermi / saldırı
 const PROJECTILE_SUBSTEP := 8.0  ## mermi alt adım uzunluğu (ince karoları atlamasın)
+const BLADE_FINISHER_DASH_LOCK := true  ## true: kombonun 3. vuruşunun toparlanması dash ile kesilemez (deneme ayarı)
 const LUNGE_HIT_MARGIN := 4.0  ## atılma vuruşunda kutu genişletme payı
 
 # Çizim

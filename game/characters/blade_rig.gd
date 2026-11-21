@@ -207,9 +207,9 @@ static func _add_base_clips(rig: RigDef, def: Dictionary) -> void:
 ## Hazırlık: korumadan hazırlık pozuna hızla gidip tutar. Vuruş: ilk yarıda yayın çoğu süpürülür.
 ## Toparlanma: kısa bir yerleşme pozu, sonra koruma.
 static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
-	var w: float = def.combo_windup
-	var a: float = def.combo_active
-	var r: float = def.combo_recovery
+	var w: float = def.combo1_windup
+	var a: float = def.combo1_active
+	var r: float = def.combo1_recovery
 
 	# Kombo 1 — yatay kesik: kılıç başın arkasında yatay geride (gövde sıkışık); tepeden öne savrulur,
 	# kol ve kılıç omuz hizasında tam uzanır. Üst kol -195 = geri, korumadan yukarıdan dolaşarak varır.

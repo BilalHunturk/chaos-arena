@@ -20,6 +20,7 @@ var hud: Hud
 var camera: Camera2D
 var player_char: StringName = &"chain"
 var demo_attacks := 0  ## `--demo-attack[=N]`: oyuncu ~1 sn sonra N kez (varsayılan 1) saldırır (ekran görüntüsü için)
+var demo_special := false  ## `--demo-special`: demo saldırısı yerine özel yetenek (atılma vb.)
 var demo_aim := Vector2.RIGHT  ## `--demo-aim=left|right|up|down`
 var _demo_time := 0.0
 var _demo_fired := 0
@@ -38,7 +39,10 @@ func _ready() -> void:
 		if a.begins_with("--char=") and CharacterDefs.IDS.has(StringName(a.substr(7))):
 			player_char = StringName(a.substr(7))
 	for a in OS.get_cmdline_user_args():
-		if a == "--demo-attack":
+		if a == "--demo-special":
+			demo_attacks = maxi(demo_attacks, 1)
+			demo_special = true
+		elif a == "--demo-attack":
 			demo_attacks = 1
 		elif a.begins_with("--demo-attack="):
 			demo_attacks = int(a.substr(14))
@@ -97,7 +101,8 @@ func _physics_process(_delta: float) -> void:
 	if demo_attacks > 0:
 		_demo_time += 1.0 / Tuning.TICK_RATE
 		if _demo_fired < demo_attacks and _demo_time >= DEMO_START + _demo_fired * DEMO_INTERVAL:
-			frame.attack = true
+			frame.attack = not demo_special
+			frame.special = demo_special
 			frame.aim = demo_aim
 			_demo_fired += 1
 	world.step({PLAYER_ID: frame})

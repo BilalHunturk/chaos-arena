@@ -24,11 +24,19 @@ const GHOST_ALPHA := 0.3
 const ARC_TIME := 0.14
 const ARC_ALPHA := 0.7
 const ARC_TAIL := 0.45  ## yay izinin kuyruk uzunluğu (toplam yayın oranı)
-const SLASH_TIME := 0.14  ## kılıç izi 4 karesinin toplam süresi (sn)
 const SLASH_Z := 50  ## kılıç izi katmanı (dövüşçülerin önünde, diğer efektlerin arkasında)
-const SLASH_TILT_DEG := [0.0, -25.0, 30.0]  ## kombo adımına göre izin nişan açısına eklenen eğim (yerel; eksi = yukarı)
 const SLASH_HAND_HEIGHT := 0.52  ## iz kökeninin yüksekliği (gövde yüksekliği oranı, ayaktan): saldırı duruşunda kılıç eli
-const LUNGE_STRETCH := 1.3  ## atılma izinin yatay uzaması
+const SLASH_FADE := 0.05  ## vuruş evresi bittikten sonra izin kuyruğunun tamamen sönme süresi (sn)
+const SLASH_TAIL := 0.85  ## izin görünür kuyruk uzunluğu (tam uzunluğun oranı); önceki kısım hızla sönük
+const SLASH_FRAME := 2  ## fx 'slash' içinde tam hilal karesi (tarama bu kareyi açar)
+const SLASH_SWEEP_DEG := [[-8.0, 8.0], [22.0, -32.0], [-42.0, 26.0]]  ## kombo adımına göre iz açısı süpürmesi (yerel; eksi = yukarı)
+const LUNGE_STREAK_TIME := 0.15  ## atılma çizgisinin ömrü (sn; ≈ lunge_time)
+const LUNGE_STREAK_LEN := 150.0  ## atılma çizgisinin kılıç ekseni boyunca öne uzunluğu (px)
+const LUNGE_STREAK_BACK := 40.0  ## elin arkasında kalan kuyruk (px)
+const LUNGE_STREAK_WIDTH := 4.0
+const DASH_STREAK_LEN := 130.0  ## dash izinin gövdeden geriye uzunluğu (px)
+const DASH_STREAK_WIDTH := 22.0  ## dash izinin gövdedeki genişliği (px)
+const DASH_STREAK_ALPHA := 0.6
 const SPARK_TIME := 0.22
 const SCATTER_TIME := 0.5
 const SCATTER_SPEED := 260.0
@@ -68,7 +76,9 @@ var _flashes := {}  ## dövüşçü id -> kalan süre
 var _trail_timers := {}  ## dövüşçü id -> kalan iz süresi
 var _ghost_clock := {}  ## dövüşçü id -> sonraki iz anına kalan süre
 var _ghosts: Array = []  ## {polys: Array[PackedVector2Array], t}
-var _slashes: Array = []  ## kılıç izleri {id, sprite, t, aim, tilt, stretch, scale}
+var _slashes: Array = []  ## kılıç izleri {id, sprite, t, active, aim, sweep, scale}
+var _dash_dirs := {}  ## dövüşçü id -> dash yönü (iz geriye uzanır)
+var _lunge_streaks: Array = []  ## atılma çizgileri {id, aim, t}
 var _slash_layer: Node2D
 var _slash_materials := {}  ## takım -> ShaderMaterial
 var _arcs: Array = []  ## {pos, dir, range, half, flip, t}
@@ -101,6 +111,8 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_flashes.clear()
 	_trail_timers.clear()
 	_ghost_clock.clear()
+	_dash_dirs.clear()
+	_lunge_streaks.clear()
 	_ghosts.clear()
 	_arcs.clear()
 	for sl in _slashes:
@@ -154,14 +166,19 @@ func consume_events() -> void:
 			"dash":
 				_trail_timers[e.target] = TRAIL_TIME
 				_ghost_clock[e.target] = 0.0
+				_dash_dirs[e.target] = e.dir
 			"attack":
-				if not _add_slash(e):
+				if e.kind == &"lunge":
+					_lunge_streaks.append({"id": e.source, "aim": e.dir, "t": LUNGE_STREAK_TIME})
+				elif not _add_slash(e):
 					_add_arc(e)
 
 
-## Çizimli karakterin kılıç izi (combo/lunge); çizimi yoksa false (yay izine düşülür).
+## Çizimli karakterin kombo kılıç izi; çizimi yoksa false (yay izine düşülür). Atılma için hilal yok (bkz. _add_lunge_streak).
+## İz kılıç elinden başlar; vuruş evresi boyunca tam hilal köke uzaklığa göre açılır (baş keskin, kuyruk hızla söner).
+## Görünür uç = tam menzil: elden uca (menzil - el ofseti) px; menzil = combo_range + gövde yarı genişliği (merkezden).
 func _add_slash(e: Dictionary) -> bool:
-	if e.kind != &"combo" and e.kind != &"lunge":
+	if e.kind != &"combo":
 		return false
 	var src: Fighter = _world.fighters.get(e.source)
 	var cached: Dictionary = _rigs.get(e.source, {})
@@ -171,22 +188,25 @@ func _add_slash(e: Dictionary) -> bool:
 	var frames: Array = set.fx.get(&"slash", [])
 	if frames.is_empty() or set.fx_length(&"slash") <= 0.0:
 		return false
-	var tilt := 0.0
-	var stretch := 1.0
-	if e.kind == &"combo":
-		tilt = deg_to_rad(SLASH_TILT_DEG[clampi(src.attack_step, 0, SLASH_TILT_DEG.size() - 1)])
-	else:
-		stretch = LUNGE_STRETCH
-	# tam hilalin ucu vuruş menzilinde (gövde merkezinden) bitsin; köken kılıç elinde
+	var step := clampi(src.attack_step, 0, SLASH_SWEEP_DEG.size() - 1)
+	var fr: Dictionary = frames[mini(SLASH_FRAME, frames.size() - 1)]
 	var hand_x := src.size().x * 0.5 + SpriteView.HAND_FORWARD
 	var reach: float = src.def.combo_range + src.size().x * 0.5
+	var sc := (reach - hand_x) / set.fx_length(&"slash")
+	var active: float = Combat.phase_duration(src, &"combo", Combat.PHASE_ACTIVE)
+	var mat := _slash_material(src.team).duplicate() as ShaderMaterial
+	mat.set_shader_parameter("reveal_len", set.fx_length(&"slash"))
+	mat.set_shader_parameter("reveal_x0", (fr.anchor as Vector2).x)
+	mat.set_shader_parameter("reveal_width", SLASH_TAIL)
 	var sp := Sprite2D.new()
 	sp.centered = false
 	sp.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	sp.material = _slash_material(src.team)
+	sp.texture = fr.texture
+	sp.offset = -(fr.anchor as Vector2)
+	sp.material = mat
 	_slash_layer.add_child(sp)
-	_slashes.append({"id": e.source, "sprite": sp, "t": SLASH_TIME, "aim": e.dir, "tilt": tilt,
-		"stretch": stretch, "scale": (reach - hand_x) / set.fx_length(&"slash"), "frames": frames})
+	_slashes.append({"id": e.source, "sprite": sp, "t": active + SLASH_FADE, "active": active, "aim": e.dir,
+		"sweep": SLASH_SWEEP_DEG[step], "scale": sc})
 	_update_slash(_slashes[-1])
 	return true
 
@@ -200,26 +220,30 @@ func _slash_material(team: int) -> ShaderMaterial:
 	return _slash_materials[team]
 
 
-## İzi saldıranın (ara değerlenmiş) kılıç eline yapıştırır; kare süreye göre seçilir.
+## İzi saldıranın (ara değerlenmiş) kılıç eline yapıştırır; vuruş ilerlemesiyle açar, sonra kuyruğu söndürür.
 func _update_slash(sl: Dictionary) -> void:
 	var cached: Dictionary = _rigs.get(sl.id, {})
 	var sp: Sprite2D = sl.sprite
 	if not (cached.get("rig_view") is SpriteView):
 		sl.t = 0.0
 		return
-	var frames: Array = sl.frames
-	var fr: Dictionary = frames[SpriteSet.fx_frame_index(1.0 - sl.t / SLASH_TIME, frames.size())]
-	sp.texture = fr.texture
-	sp.offset = -(fr.anchor as Vector2)
+	var elapsed: float = sl.active + SLASH_FADE - sl.t
+	var u := clampf(elapsed / maxf(sl.active, 0.001), 0.0, 1.0)
+	var fade := clampf((elapsed - sl.active) / SLASH_FADE, 0.0, 1.0)
+	var m := sp.material as ShaderMaterial
+	m.set_shader_parameter("reveal_head", u)
+	m.set_shader_parameter("reveal_tail_end", lerpf(u - SLASH_TAIL, 1.0 - SLASH_TAIL * 0.5, fade))
+	m.set_shader_parameter("reveal_alpha", 1.0 - fade * fade)  # sönerken uçta havada asılı parça kalmasın
 	var aim: Vector2 = sl.aim
 	var sx := 1.0 if aim.x >= 0.0 else -1.0
-	var phi := atan2(aim.y, absf(aim.x)) + float(sl.tilt)  # sağa bakan yerel açı
+	var sweep: Array = sl.sweep
+	var phi := atan2(aim.y, absf(aim.x)) + deg_to_rad(lerpf(sweep[0], sweep[1], u))  # sağa bakan yerel açı
 	var rv := cached.rig_view as SpriteView
 	var hand := rv.bone_global_position(&"hand")
 	hand.y = rv.global_position.y - rv.body_size().y * SLASH_HAND_HEIGHT
 	sp.global_position = hand
 	sp.rotation = phi if sx > 0.0 else -phi
-	sp.scale = Vector2(sx * sl.scale * sl.stretch, sl.scale)
+	sp.scale = Vector2(sx * sl.scale, sl.scale)
 
 
 func _add_arc(e: Dictionary) -> void:
@@ -330,21 +354,18 @@ func advance(delta: float) -> void:
 	for id in _trail_timers.keys():
 		_trail_timers[id] -= delta
 		_ghost_clock[id] -= delta
-		if _ghost_clock[id] <= 0.0 and _rigs.has(id) and (_rigs[id].rig_view as Node2D).visible:
+		if _ghost_clock[id] <= 0.0 and _rigs.has(id) and (_rigs[id].rig_view as Node2D).visible 				and not (_rigs[id].rig_view is SpriteView):  # çizimli karakterde silüet yerine renkli dash çizgisi
 			_ghost_clock[id] = GHOST_INTERVAL
 			var polys: Array = []
 			for part in _snapshot(_rigs[id].rig_view):
 				polys.append(part.pts)
 			_ghosts.append({"polys": polys, "t": GHOST_LIFE})
-			if _rigs[id].rig_view is SpriteView:
-				var copy := (_rigs[id].rig_view as SpriteView).current_copy()
-				if not copy.is_empty():
-					_copies.append({"texture": copy.texture, "offset": copy.offset, "xf": copy.xf, "vel": Vector2.ZERO,
-						"t": GHOST_LIFE, "life": GHOST_LIFE, "shrink": 1.0, "alpha": SPRITE_GHOST_ALPHA})
 		if _trail_timers[id] <= 0.0:
 			_trail_timers.erase(id)
 			_ghost_clock.erase(id)
+			_dash_dirs.erase(id)
 	_tick_list(_ghosts, delta)
+	_tick_list(_lunge_streaks, delta)
 	_tick_list(_copies, delta)
 	_tick_list(_arcs, delta)
 	for sl in _slashes:
@@ -539,6 +560,8 @@ func _rock_block() -> Dictionary:
 func _draw_effects() -> void:
 	if _world == null:
 		return
+	_draw_dash_streaks()
+	_draw_lunge_streaks()
 	for ghost in _ghosts:
 		var gc := Palette.LIGHT
 		gc.a = GHOST_ALPHA * ghost.t / GHOST_LIFE
@@ -606,6 +629,46 @@ func _draw_debug_sector(origin: Vector2, mid: float, half: float, reach: float) 
 	_fx.draw_colored_polygon(pts, DEBUG_ATTACK_FILL)
 	pts.append(origin)
 	_fx.draw_polyline(pts, DEBUG_ATTACK, DEBUG_LINE)
+
+
+## Dash: gövdeden dash yönünün tersine uzanan, takım renginde sivri çizgi (8 yönde de çalışır).
+func _draw_dash_streaks() -> void:
+	for id in _trail_timers:
+		var cached: Dictionary = _rigs.get(id, {})
+		if not (cached.get("rig_view") is SpriteView) or not _dash_dirs.has(id):
+			continue
+		var rv := cached.rig_view as SpriteView
+		var team: int = _world.fighters[id].team if _world.fighters.has(id) else 0
+		var col: Color = Palette.TEAM_SCARF[clampi(team, 0, Palette.TEAM_SCARF.size() - 1)]
+		var k := clampf(_trail_timers[id] / TRAIL_TIME, 0.0, 1.0)
+		var dir: Vector2 = _dash_dirs[id]
+		var o := rv.global_position - Vector2(0, rv.body_size().y * 0.5)
+		var n := dir.orthogonal() * DASH_STREAK_WIDTH * 0.5 * k
+		var tail := o - dir * DASH_STREAK_LEN * (1.0 - 0.3 * k)
+		var near := col
+		near.a = DASH_STREAK_ALPHA * k
+		var far := col
+		far.a = 0.0
+		_fx.draw_polygon(PackedVector2Array([o + n, o - n, tail]), PackedColorArray([near, near, far]))
+
+
+## Atılma: kılıç ekseni (nişan) boyunca ince, doğrusal çizgi; hilal yok.
+func _draw_lunge_streaks() -> void:
+	for st in _lunge_streaks:
+		var cached: Dictionary = _rigs.get(st.id, {})
+		if not (cached.get("rig_view") is SpriteView):
+			continue
+		var k := clampf(st.t / LUNGE_STREAK_TIME, 0.0, 1.0)
+		var dir: Vector2 = st.aim
+		var hand: Vector2 = (cached.rig_view as SpriteView).bone_global_position(&"hand")
+		var a := hand - dir * LUNGE_STREAK_BACK
+		var b := hand + dir * LUNGE_STREAK_LEN
+		var n := dir.orthogonal() * LUNGE_STREAK_WIDTH * 0.5
+		var c := SPARK_COLOR_LIGHT
+		c.a = k
+		var z := c
+		z.a = 0.0
+		_fx.draw_polygon(PackedVector2Array([a + n * 0.2, a - n * 0.2, b - n, b + n]), PackedColorArray([z, z, c, c]))
 
 
 func _draw_spark(s: Dictionary) -> void:

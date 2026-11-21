@@ -41,6 +41,7 @@ static func handle_input(world: World, f: Fighter, input: InputFrame, dt: float)
 		if input.attack or input.special:
 			f.attack_buffer = Tuning.ATTACK_BUFFER_TIME
 			f.buffer_special = not input.attack
+		_try_chain(world, f, aim)
 		return
 	var want_attack := input.attack or (f.attack_buffer > 0.0 and not f.buffer_special)
 	var want_special := input.special or (f.attack_buffer > 0.0 and f.buffer_special)
@@ -60,8 +61,22 @@ static func handle_input(world: World, f: Fighter, input: InputFrame, dt: float)
 		f.buffer_special = not input.attack
 
 
+## Kılıççı: 1. ya da 2. vuruşun toparlanmasında tamponlu saldırı basışı varsa toparlanma hemen biter,
+## sıradaki vuruşun hazırlığı başlar (vuruşlar arası boşta kalınmaz). Bitirici zincirlenmez.
+static func _try_chain(world: World, f: Fighter, aim: Vector2) -> void:
+	if f.attack_kind != &"combo" or f.attack_phase != PHASE_RECOVERY:
+		return
+	if f.attack_buffer <= 0.0 or f.buffer_special:
+		return
+	if f.attack_step >= f.def.combo_damage.size() - 1:
+		return
+	_start_attack(world, f, &"combo", aim)
+
+
 static func phase_duration(f: Fighter, kind: StringName, phase: int) -> float:
 	var key := "%s_%s" % [kind, _PHASE_NAMES[phase]]
+	if kind == &"combo":  # vuruşa özgü süre: combo1/2/3
+		key = "combo%d_%s" % [clampi(f.attack_step, 0, f.def.combo_damage.size() - 1) + 1, _PHASE_NAMES[phase]]
 	if f.def.has(key):
 		return f.def[key]
 	if kind == &"lunge" and phase == PHASE_ACTIVE:
@@ -150,7 +165,12 @@ static func _melee_hit(world: World, f: Fighter, reach: float, arc_deg: float, d
 			continue
 		if _in_arc(f.center(), e.center(), f.attack_aim, reach, half) and not _line_blocked(world, f.center(), e.center(), walls):
 			f.attack_hit_ids.append(e.id)
-			world.apply_damage(e, damage, f, f.attack_aim, kind, e.center())
+			world.apply_damage(e, damage, f, f.attack_aim, kind, _contact_point(f.center(), e.rect()))
+
+
+## Rakibin gövde kutusunda saldıran merkezine en yakın nokta (yalnızca kıvılcım konumu için; hasarı etkilemez).
+static func _contact_point(from: Vector2, r: Rect2) -> Vector2:
+	return Vector2(clampf(from.x, r.position.x, r.end.x), clampf(from.y, r.position.y, r.end.y))
 
 
 static func step_projectiles(world: World, dt: float) -> void:

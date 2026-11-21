@@ -163,7 +163,7 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		dash_timer = 0.0
 		if input.jump:
 			jump_buffer = Tuning.JUMP_BUFFER_TIME
-	elif input.dash and dash_ready and dash_timer <= 0.0:
+	elif input.dash and dash_ready and dash_timer <= 0.0 and not _finisher_locked():
 		_start_dash(input.move)
 
 	if pulled:
@@ -212,6 +212,11 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		vel.y = -Tuning.PAD_VELOCITY
 		jumps_left = Tuning.MAX_JUMPS
 		on_floor = false
+
+
+## Kılıççı bitirici vuruşunun toparlanması (ayara bağlı): dash ile kesilemez.
+func _finisher_locked() -> bool:
+	return Tuning.BLADE_FINISHER_DASH_LOCK and attack_kind == &"combo" and attack_phase == Combat.PHASE_RECOVERY 		and attack_step >= def.combo_damage.size() - 1
 
 
 func _start_dash(move: Vector2) -> void:
