@@ -63,7 +63,9 @@ static func _load(id: StringName) -> SpriteSet:
 		var frames: Array = []
 		for e in d.anims[anim]:
 			var a: Array = e.anchor
-			frames.append({"texture": load(dir + String(e.file)) as Texture2D, "anchor": Vector2(a[0], a[1])})
+			var h: Array = e.get("hand", [])  # isteğe bağlı: elin dokudaki konumu (zincir buradan çıkar)
+			frames.append({"texture": load(dir + String(e.file)) as Texture2D, "anchor": Vector2(a[0], a[1]),
+				"hand": Vector2(h[0], h[1]) if h.size() == 2 else Vector2.INF})
 		ss.anims[StringName(anim)] = frames
 	var fxd: Dictionary = d.get("fx", {})
 	for name in fxd:
@@ -132,11 +134,11 @@ static func map_frame(clip_name: String, u: float, counts: Dictionary) -> Dictio
 	return {"anim": "idle", "index": clampi(floori(u * idle_n), 0, idle_n - 1)}
 
 
-## {"texture", "anchor", "anim", "index"}; anchor = dokuda ayak-orta noktası (piksel).
+## {"texture", "anchor", "hand" (yoksa Vector2.INF), "anim", "index"}; anchor = dokuda ayak-orta noktası (piksel).
 func frame_for(clip_name: String, u: float) -> Dictionary:
 	var counts := {}
 	for a in anims:
 		counts[String(a)] = (anims[a] as Array).size()
 	var m := map_frame(clip_name, u, counts)
 	var e: Dictionary = (anims[StringName(m.anim)] as Array)[m.index]
-	return {"texture": e.texture, "anchor": e.anchor, "anim": m.anim, "index": m.index}
+	return {"texture": e.texture, "anchor": e.anchor, "hand": e.hand, "anim": m.anim, "index": m.index}

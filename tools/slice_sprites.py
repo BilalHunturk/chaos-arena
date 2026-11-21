@@ -82,7 +82,8 @@ CHARACTERS = {
             "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge="cap", ground=[0, 1, 6, 7]),
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="cap", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="cap", ground=[0, 1, 3]),
-            "rock_3x2": dict(cols=3, rows=2, anims=[("rock", 0, 6)], gauge="cap"),
+            # kare 3'teki uçan taş silinir (taşı mermi taşır: ekranda tek blok)
+            "rock_3x2": dict(cols=3, rows=2, anims=[("rock", 0, 6)], gauge="cap", erase_blocks=[(400, 650, 560, 790)]),
             "wall_3x2": dict(cols=3, rows=2, anims=[("wall", 0, 6)], gauge="cap"),
         },
     },
@@ -96,7 +97,9 @@ CHARACTERS = {
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="band", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="band", ground=[0, 1, 3]),
             "hook_3x2": dict(cols=3, rows=2, anims=[("hook", 0, 6)], gauge="band"),
-            "swing_3x2": dict(cols=3, rows=2, anims=[("swing", 0, 6)], gauge=("height", [0, 5])),
+            # zincir oyunda çizilir: boyalı zincir/topuz silinir; hands = zincirin çıktığı el (sayfa pikseli, kare başına)
+            "swing_3x2": dict(cols=3, rows=2, anims=[("swing", 0, 6)], gauge=("height", [0, 5]), strip_chain=True,
+                              hands=[(76, 242), (745, 207), (1449, 205), (118, 554), (793, 554), (1387, 552)]),
             "swing_short_3x2": dict(cols=3, rows=2, anims=[("swing_short", 0, 6)], gauge=("height", [0, 5])),
             "swing_long_3x2": dict(cols=3, rows=2, anims=[("swing_long", 0, 6)], gauge=("height", [0, 5])),
         },
@@ -158,6 +161,53 @@ def load_alpha(path, holes=False, shadows=False):
     if shadows:
         alpha = remove_shadows(rgb, alpha)
     return rgb, alpha
+
+
+CHAIN_OPEN_R = 3  # zincir inceliği: bu yarıçaplı açma ince zinciri siler, gövde/topuz kalır
+CHAIN_CORE_REL = 0.3  # açıldıktan sonra gövde sayılan bileşen: en büyüğün bu oranından büyük
+CHAIN_KEEP = 6  # gövdeye bu kadar yakın (px) zincir/gri parça kalır (elin yanındaki kısa kütük)
+CHAIN_CHROMA = 40  # zincir/topuz: düşük doygunluklu gri
+CHAIN_MAX_V = 235  # beyaza yakın (arka plan bulaşığı) sayılmayan en büyük kanal
+
+
+def _disk(r):
+    y, x = np.ogrid[-r:r + 1, -r:r + 1]
+    return x * x + y * y <= r * r
+
+
+def strip_chain(rgb, alpha):
+    """Boyalı zinciri ve topuzu siler (Zincirci savurma kareleri; zinciri oyun çizer).
+    Gövde = açmadan sonra büyük bileşenler; gövdeden CHAIN_KEEP px'ten uzak gri pikseller (+2 px halo) alfa 0 olur."""
+    solid = alpha > 0.3
+    opened = ndi.binary_opening(solid, structure=_disk(CHAIN_OPEN_R))
+    lab, n = ndi.label(opened, structure=np.ones((3, 3)))
+    if n == 0:
+        return alpha
+    sz = ndi.sum(opened, lab, range(1, n + 1))
+    core = np.isin(lab, [i + 1 for i in range(n) if sz[i] >= CHAIN_CORE_REL * sz.max()])
+    near = ndi.binary_dilation(core, structure=_disk(CHAIN_KEEP))
+    chroma = rgb.max(2) - rgb.min(2)
+    steel = (alpha > 0) & (chroma < CHAIN_CHROMA) & (rgb.max(2) < CHAIN_MAX_V)
+    far = ndi.binary_dilation(steel & ~near, iterations=2) & ~near
+    out = np.where(far, 0.0, alpha)
+    lab2, n2 = ndi.label(out > 0.3, structure=np.ones((3, 3)))  # artakalan küçük kırıntılar
+    sz2 = ndi.sum(out > 0.3, lab2, range(1, n2 + 1))
+    keep = np.isin(lab2, [i + 1 for i in range(n2) if sz2[i] >= 300])
+    return np.where(ndi.binary_dilation(keep, iterations=RING), out, 0.0)  # kenar halosu kalsın
+
+
+def erase_block(rgb, alpha, box):
+    """Kutudaki en büyük bileşeni (uçan taş bloğu) siler; slice_block ile aynı seçim."""
+    x0, y0, x1, y1 = box
+    a = alpha[y0:y1, x0:x1]
+    lab, n = ndi.label(a > 0.3, structure=np.ones((3, 3)))
+    if n == 0:
+        return alpha
+    sz = ndi.sum(a > 0.3, lab, range(1, n + 1))
+    kill = ndi.binary_dilation(lab == (int(np.argmax(sz)) + 1), iterations=RING + 1)
+    out = alpha.copy()
+    out[y0:y1, x0:x1] = np.where(kill, 0.0, a)
+    return out
 
 
 def body_mask(rgb, alpha):
@@ -225,8 +275,13 @@ def find_frames(alpha, cols, rows):
     return out
 
 
-def analyse_sheet(path, cols, rows, holes=False, shadows=False):
+def analyse_sheet(path, cols, rows, holes=False, shadows=False, sc=None):
     rgb, alpha = load_alpha(path, holes, shadows)
+    sc = sc or {}
+    if sc.get("strip_chain"):
+        alpha = strip_chain(rgb, alpha)
+    for box in sc.get("erase_blocks", []):
+        alpha = erase_block(rgb, alpha, box)
     masks = find_frames(alpha, cols, rows)
     body = body_mask(rgb, alpha)
     turb = turban_mask(rgb, alpha)
@@ -460,7 +515,7 @@ def run(char, contact=None):
     os.makedirs(out, exist_ok=True)
     data = {}
     for name, sc in cfg["sheets"].items():
-        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"], cfg.get("holes", False), cfg.get("shadows", False))
+        data[name] = analyse_sheet(os.path.join(src, name + ".webp"), sc["cols"], sc["rows"], cfg.get("holes", False), cfg.get("shadows", False), sc)
     scales = sheet_scales(cfg, data)
     result = {"scale": round(float(scales[cfg["ref"]]), 6), "anims": {}}
     preview = {}
@@ -473,10 +528,15 @@ def run(char, contact=None):
             an = anchors[first:first + count]
             imgs = render_anim(rgb, alpha, fr, an, scales[name])
             entries = []
+            hands = sc.get("hands") if sc["anims"][0][0] == anim else None  # kaynak sayfa pikseli; yalnızca ilk klip
             for i, (im, anc) in enumerate(imgs):
                 fn = "%s_%d.png" % (anim, i)
                 im.save(os.path.join(out, fn), optimize=True)
-                entries.append({"file": fn, "anchor": [anc[0], anc[1]]})
+                e = {"file": fn, "anchor": [anc[0], anc[1]]}
+                if hands:  # elin dokudaki konumu (zincir buradan çıkar)
+                    hx, hy = hands[first + i]
+                    e["hand"] = [round(anc[0] + (hx - an[i][0]) * scales[name], 1), round(anc[1] + (hy - an[i][1]) * scales[name], 1)]
+                entries.append(e)
             result["anims"][anim] = entries
             preview[anim] = imgs
             print("  %-7s %d kare, tuval %dx%d" % (anim, len(imgs), imgs[0][0].width, imgs[0][0].height))

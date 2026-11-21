@@ -40,12 +40,12 @@
    {"file": "dash_3.png", "anchor": [82, 89]}
   ],
   "rock": [
-   {"file": "rock_0.png", "anchor": [82, 109]},
-   {"file": "rock_1.png", "anchor": [82, 109]},
-   {"file": "rock_2.png", "anchor": [82, 109]},
-   {"file": "rock_3.png", "anchor": [82, 109]},
-   {"file": "rock_4.png", "anchor": [82, 109]},
-   {"file": "rock_5.png", "anchor": [82, 109]}
+   {"file": "rock_0.png", "anchor": [59, 109]},
+   {"file": "rock_1.png", "anchor": [59, 109]},
+   {"file": "rock_2.png", "anchor": [59, 109]},
+   {"file": "rock_3.png", "anchor": [59, 109]},
+   {"file": "rock_4.png", "anchor": [59, 109]},
+   {"file": "rock_5.png", "anchor": [59, 109]}
   ],
   "wall": [
    {"file": "wall_0.png", "anchor": [58, 91]},

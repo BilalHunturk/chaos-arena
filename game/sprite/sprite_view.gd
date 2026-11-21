@@ -67,6 +67,13 @@ func bone_global_position(bone: StringName) -> Vector2:
 	return to_global(Vector2(facing * (_body_size.x * 0.5 + HAND_FORWARD), -_body_size.y * HAND_HEIGHT))
 
 
+## Elin şu anki karedeki genel konumu (karede "hand" verisi varsa çizimden, yoksa yaklaşık bone_global_position).
+func hand_point() -> Vector2:
+	if not _frame.is_empty() and (_frame.hand as Vector2).is_finite():
+		return _body.to_global((_frame.hand as Vector2) - (_frame.anchor as Vector2))
+	return bone_global_position(&"hand")
+
+
 ## Şu anki karenin genel dönüşümü (ayna dahil) ve dokusu; ölüm/iz kopyaları için.
 func current_copy() -> Dictionary:
 	if _frame.is_empty():

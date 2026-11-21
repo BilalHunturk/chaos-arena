@@ -147,3 +147,25 @@ func test_earth_set_loads_all_anims():
 	var blk: Array = s.fx.get(&"rock_block", [])
 	assert_eq(blk.size(), 1, "taş bloğu")
 	assert_true(blk[0].texture != null)
+
+
+func test_chain_swing_frames_have_hand_points_and_no_painted_chain():
+	var s := SpriteSet.for_char(&"chain")
+	for i in 6:
+		var f := s.frame_for("swing_active", 0.0) if i == 0 else s.frame_for("swing_recovery", 0.0)
+		assert_true((f.hand as Vector2).is_finite(), "swing karesi el noktası")
+	for e in s.anims[&"swing"]:
+		assert_true((e.hand as Vector2).is_finite())
+		# zincir silindi: tuval küçük (boyalı zincir ~200 px uzatıyordu)
+		assert_true(e.texture.get_width() < 130, "swing karesinde boyalı zincir yok")
+	assert_true(not (s.frame_for("idle", 0.0).hand as Vector2).is_finite(), "diğer karelerde el verisi yok")
+	var b := SpriteSet.for_char(&"blade").frame_for("idle", 0.0)
+	assert_true(not (b.hand as Vector2).is_finite())
+
+
+func test_earth_rock_frame_after_spawn_has_no_block():
+	# kare 3 (fırlatış sonrası) bloksuz kesildi: ilk kareden (bloklu) belirgin dar
+	var s := SpriteSet.for_char(&"earth")
+	var rock: Array = s.anims[&"rock"]
+	assert_eq(rock.size(), 6)
+	assert_eq(SpriteSet.frame_index("rock", "recovery", 0.0), 3, "toparlanma bloksuz kareyle açılır")
