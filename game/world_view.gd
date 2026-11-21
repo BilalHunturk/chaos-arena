@@ -37,6 +37,29 @@ const LUNGE_STREAK_WIDTH := 4.0
 const DASH_STREAK_LEN := 130.0  ## dash izinin gövdeden geriye uzunluğu (px)
 const DASH_STREAK_WIDTH := 22.0  ## dash izinin gövdedeki genişliği (px)
 const DASH_STREAK_ALPHA := 0.6
+const BLUR_LIFE := 0.05  ## hareket bulanıklığı: art görüntü ömrü (sn); ~3 kare
+const BLUR_STEP := 0.016  ## art görüntü örnekleme aralığı (sn)
+const BLUR_ALPHA := 0.4
+const BLUR_TINT := 0.35  ## art görüntünün takım rengine kayma oranı
+const BLUR_Z := 9  ## dövüşçülerin (RIG_Z) hemen arkası
+const BLUR_KINDS := [&"combo", &"swing", &"lunge"]  ## yalnızca yakın vuruşta
+const GLINT_TIME := 0.04  ## hazırlığın bu son süresinde silah ucunda parıltı (sn)
+const GLINT_SIZE := 11.0
+const GLINT_BLADE_LEN := 46.0  ## kılıç ucu: elden kılıç yönünde (px)
+const GLINT_KINDS := [&"combo", &"lunge", &"swing", &"rock"]
+const CHAIN_LINKS := 14  ## savurma zinciri halka sayısı
+const CHAIN_LINK_DARK := Color("#3b3d45")
+const CHAIN_LINK_LIGHT := Color("#b9bcc4")
+const MACE_RADIUS := 8.0
+const MACE_SPIKES := 8
+const MACE_DARK := Color("#43464f")
+const MACE_LIGHT := Color("#9096a0")
+const SWING_HANG_DEG := 115.0  ## topuz hazırlık başında gövde merkezinden açı (yerel; 0 = ileri, + = aşağı)
+const SWING_HANG_REACH := 0.22  ## o andaki uzaklık (menzil oranı)
+const SWING_REST_DEG := 100.0  ## toparlanma sonunda sarkma açısı
+const SWING_SLACK := 0.5  ## zincir sarkma payı (gevşeklik oranı)
+const SWING_LAG := 0.1  ## süpürürken zincirin geride kalma eğriliği (uzunluk oranı)
+const SWING_WAVE := 16.0  ## toparlanmada zincir dalgası genliği (px)
 const SPARK_TIME := 0.22
 const SCATTER_TIME := 0.5
 const SCATTER_SPEED := 260.0
@@ -80,6 +103,9 @@ var _slashes: Array = []  ## kılıç izleri {id, sprite, t, active, aim, sweep,
 var _dash_dirs := {}  ## dövüşçü id -> dash yönü (iz geriye uzanır)
 var _lunge_streaks: Array = []  ## atılma çizgileri {id, aim, t}
 var _slash_layer: Node2D
+var _blur_layer: Node2D
+var _blur: Array = []  ## art görüntüler {texture, offset, xf, scarf, t}
+var _blur_clock := {}  ## dövüşçü id -> sonraki örneğe kalan süre
 var _slash_materials := {}  ## takım -> ShaderMaterial
 var _arcs: Array = []  ## {pos, dir, range, half, flip, t}
 var _sparks: Array = []  ## {pos, vel, kind, len, size, color, t}
@@ -94,6 +120,10 @@ func _ready() -> void:
 	_rig_layer = Node2D.new()
 	_rig_layer.z_index = RIG_Z
 	add_child(_rig_layer)
+	_blur_layer = Node2D.new()
+	_blur_layer.z_index = BLUR_Z
+	_blur_layer.draw.connect(_draw_blur)
+	add_child(_blur_layer)
 	_slash_layer = Node2D.new()
 	_slash_layer.z_index = SLASH_Z
 	add_child(_slash_layer)
@@ -114,6 +144,8 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_dash_dirs.clear()
 	_lunge_streaks.clear()
 	_ghosts.clear()
+	_blur.clear()
+	_blur_clock.clear()
 	_arcs.clear()
 	for sl in _slashes:
 		(sl.sprite as Node).queue_free()
@@ -351,6 +383,7 @@ func advance(delta: float) -> void:
 		if _flashes[id] <= 0.0:
 			_flashes.erase(id)
 	_update_rigs()
+	_update_blur(delta)
 	for id in _trail_timers.keys():
 		_trail_timers[id] -= delta
 		_ghost_clock[id] -= delta
@@ -388,6 +421,8 @@ func advance(delta: float) -> void:
 		p.rot += p.spin * delta
 	_tick_list(_pieces, delta)
 	queue_redraw()
+	if _blur_layer != null:
+		_blur_layer.queue_redraw()
 	if _fx != null:
 		_fx.queue_redraw()
 
@@ -414,6 +449,39 @@ func _update_rigs() -> void:
 		view.set_flash(_flashes.get(id, 0.0) / FLASH_TIME)
 		var blink := f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0
 		view.modulate.a = 0.55 if blink else 1.0
+
+
+## Yakın vuruş evresinde dövüşçünün çizimini örnekler; kısa ömürlü soluk art görüntüler hareketi bulanıklaştırır.
+func _update_blur(delta: float) -> void:
+	for id in _rigs.keys():
+		var f: Fighter = _world.fighters.get(id)
+		var view = _rigs[id].rig_view
+		if f == null or not f.alive or not (view is SpriteView) or not view.visible:
+			continue
+		var melee := f.attack_phase == Combat.PHASE_ACTIVE and BLUR_KINDS.has(f.attack_kind)
+		if not (melee or f.lunging):
+			_blur_clock.erase(id)
+			continue
+		_blur_clock[id] = _blur_clock.get(id, 0.0) - delta
+		if _blur_clock[id] > 0.0:
+			continue
+		_blur_clock[id] = BLUR_STEP
+		var copy: Dictionary = (view as SpriteView).current_copy()
+		if not copy.is_empty():
+			copy["t"] = BLUR_LIFE
+			_blur.append(copy)
+	_tick_list(_blur, delta)
+
+
+func _draw_blur() -> void:
+	var inv := _blur_layer.get_global_transform().affine_inverse()
+	for b in _blur:
+		var k: float = clampf(b.t / BLUR_LIFE, 0.0, 1.0)
+		var tint := Color.WHITE.lerp(b.scarf, BLUR_TINT)
+		tint.a = BLUR_ALPHA * k
+		_blur_layer.draw_set_transform_matrix(inv * (b.xf as Transform2D))
+		_blur_layer.draw_texture(b.texture, b.offset, tint)
+	_blur_layer.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 func _tick_list(list: Array, delta: float) -> void:
@@ -580,6 +648,8 @@ func _draw_effects() -> void:
 	_fx.draw_set_transform(Vector2.ZERO, 0.0)
 	for s in _sparks:
 		_draw_spark(s)
+	_draw_swing_chains()
+	_draw_glints()
 	_draw_hooks()
 	for id in _world.fighters:
 		_draw_fighter_overlay(_world.fighters[id])
@@ -747,3 +817,120 @@ func _draw_fighter_overlay(f: Fighter) -> void:
 		var top_left := Vector2(feet.x - BAR_WIDTH * 0.5, top - 16.0)
 		_fx.draw_rect(Rect2(top_left, Vector2(BAR_WIDTH, 4.0)), Color(0, 0, 0, 0.6))
 		_fx.draw_rect(Rect2(top_left, Vector2(BAR_WIDTH * float(f.hp) / float(f.def.hp), 4.0)), Color("#4ade80"))
+
+
+## Evre ilerlemesi (0..1), AnimSelect ile aynı (ara değerlemeli).
+func _phase_u(f: Fighter) -> float:
+	var dur := Combat.phase_duration(f, f.attack_kind, f.attack_phase)
+	return 1.0 if dur <= 0.0 else clampf((f.attack_t + alpha * AnimSelect.TICK_DT) / dur, 0.0, 1.0)
+
+
+## Savurma topuzunun duruşu (yalnızca görüntü): {"a": gövde merkezinden yerel açı (0 = ileri, + = aşağı), "r": uzaklık, "wave": 0..1}.
+## Hazırlıkta aşağı-geriden başlayıp geriden dönerek vuruş yayının başına gelir; vuruşta sim'deki yay (−açı/2..+açı/2, menzil)
+## boyunca süpürür; toparlanmada çarpıp aşağı sarkar.
+func _swing_pose(f: Fighter, u: float) -> Dictionary:
+	var reach: float = f.def.swing_range
+	var half := deg_to_rad(f.def.swing_arc_deg) * 0.5
+	var phi := atan2(f.attack_aim.y, maxf(absf(f.attack_aim.x), 0.0001))
+	var start := phi - half  ## vuruş yayının başı
+	var end := phi + half
+	match f.attack_phase:
+		Combat.PHASE_WINDUP:
+			var hang := deg_to_rad(SWING_HANG_DEG)
+			var e := pow(u, 1.6)
+			return {"a": lerpf(hang, start + TAU, e), "r": lerpf(SWING_HANG_REACH, 1.0, e * e) * reach, "wave": 0.0}
+		Combat.PHASE_ACTIVE:
+			return {"a": lerpf(start, end, u) + TAU, "r": reach, "wave": 0.0}
+		_:
+			var e := 1.0 - pow(1.0 - u, 2.0)
+			return {"a": lerpf(end, deg_to_rad(SWING_REST_DEG), e) + TAU, "r": lerpf(1.0, 0.3, e) * reach, "wave": 1.0 - u}
+
+
+## Zincirci savurması: elden topuza halkalı zincir; topuz vuruş yayında. Boyalı zincir karelerden silinmiştir.
+func _draw_swing_chains() -> void:
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		var cached: Dictionary = _rigs.get(id, {})
+		if not f.alive or f.attack_kind != &"swing" or f.attack_phase == Combat.PHASE_NONE or not (cached.get("rig_view") is SpriteView):
+			continue
+		var rv := cached.rig_view as SpriteView
+		if not rv.visible:
+			continue
+		var sx := float(AnimSelect.visual_facing(f))
+		var center := rv.global_position - Vector2(0, f.size().y * 0.5)
+		var pose := _swing_pose(f, _phase_u(f))
+		var a: float = pose.a
+		var mace := center + Vector2(sx * cos(a), sin(a)) * float(pose.r)
+		_draw_rope(_fx.to_local(rv.hand_point()), _fx.to_local(mace), a, sx, f.def.swing_range, pose.wave)
+
+
+## El → topuz: gevşeklikle sarkan, süpürme yönünün tersine geride kalan, toparlanmada dalgalanan halkalı zincir + topuz.
+func _draw_rope(hand: Vector2, mace: Vector2, a: float, sx: float, length: float, wave: float) -> void:
+	var d := hand.distance_to(mace)
+	var axis := (mace - hand) / maxf(d, 0.001)
+	var perp := Vector2(-axis.y, axis.x)
+	var tangent := Vector2(-sx * sin(a), cos(a))  # topuzun dönme yönü
+	var lag := -tangent.dot(perp) * SWING_LAG * length  # geride kalan yana eğrilik
+	var slack := sqrt(maxf(length * length * 0.8 - d * d, 0.0)) * SWING_SLACK
+	var ctrl := (hand + mace) * 0.5 + perp * lag + Vector2(0, slack)
+	var pts := PackedVector2Array()
+	for i in CHAIN_LINKS + 1:
+		var t := float(i) / CHAIN_LINKS
+		var p := hand.lerp(ctrl, t).lerp(ctrl.lerp(mace, t), t)
+		p += perp * (SWING_WAVE * wave * sin(t * TAU * 1.5 - _time * 40.0) * sin(t * PI))
+		pts.append(p)
+	for i in CHAIN_LINKS:
+		_fx.draw_line(pts[i], pts[i + 1], CHAIN_LINK_DARK, 3.0)
+		_fx.draw_line(pts[i], pts[i + 1], CHAIN_LINK_LIGHT if i % 2 == 0 else CHAIN_LINK_LIGHT.darkened(0.25), 1.5)
+	var m := pts[CHAIN_LINKS]
+	for k in MACE_SPIKES:
+		var dir := Vector2.from_angle(TAU * k / MACE_SPIKES + a * 2.0)
+		_fx.draw_line(m + dir * MACE_RADIUS * 0.8, m + dir * (MACE_RADIUS + 4.0), MACE_DARK, 2.5)
+	_fx.draw_circle(m, MACE_RADIUS, MACE_DARK)
+	_fx.draw_circle(m - Vector2(2.0, 2.0), MACE_RADIUS * 0.55, MACE_LIGHT)
+
+
+## Hazırlığın son anında silah ucunda parlak yıldız: rakip gelen saldırıyı okuyabilsin. Yalnızca görüntü.
+func _draw_glints() -> void:
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		var cached: Dictionary = _rigs.get(id, {})
+		if not f.alive or f.attack_phase != Combat.PHASE_WINDUP or not GLINT_KINDS.has(f.attack_kind) or not (cached.get("rig_view") is SpriteView):
+			continue
+		var rv := cached.rig_view as SpriteView
+		var dur := Combat.phase_duration(f, f.attack_kind, f.attack_phase)
+		var window := minf(GLINT_TIME, dur)
+		var remain := dur - (f.attack_t + alpha * AnimSelect.TICK_DT)
+		if remain > window or not rv.visible:
+			continue
+		var k := clampf(1.0 - remain / maxf(window, 0.001), 0.0, 1.0)
+		var sx := float(AnimSelect.visual_facing(f))
+		var p: Vector2
+		match f.attack_kind:
+			&"swing":
+				var center := rv.global_position - Vector2(0, f.size().y * 0.5)
+				var pose := _swing_pose(f, _phase_u(f))
+				p = center + Vector2(sx * cos(pose.a), sin(pose.a)) * float(pose.r)
+			&"rock":
+				p = rv.hand_point()
+			_:  # kılıç ucu: izin başladığı yönde elden uzağa
+				var hand := rv.bone_global_position(&"hand")
+				hand.y = rv.global_position.y - rv.body_size().y * SLASH_HAND_HEIGHT
+				var sweep0 := 0.0
+				if f.attack_kind == &"combo":
+					sweep0 = (SLASH_SWEEP_DEG[clampi(f.attack_step, 0, SLASH_SWEEP_DEG.size() - 1)] as Array)[0]
+				var phi := atan2(f.attack_aim.y, absf(f.attack_aim.x)) + deg_to_rad(sweep0)
+				p = hand + Vector2(sx * cos(phi), sin(phi)) * GLINT_BLADE_LEN
+		_draw_glint(_fx.to_local(p), k)
+
+
+func _draw_glint(p: Vector2, k: float) -> void:
+	var sz := GLINT_SIZE * (0.45 + 0.55 * k)
+	var c := Color(1, 1, 1, 0.55 + 0.45 * k)
+	_fx.draw_line(p - Vector2(sz, 0), p + Vector2(sz, 0), c, 2.0)
+	_fx.draw_line(p - Vector2(0, sz), p + Vector2(0, sz), c, 2.0)
+	var dg := sz * 0.55
+	_fx.draw_line(p - Vector2(dg, dg), p + Vector2(dg, dg), c, 1.5)
+	_fx.draw_line(p - Vector2(dg, -dg), p + Vector2(dg, -dg), c, 1.5)
+	_fx.draw_circle(p, sz * 0.3, SPARK_COLOR_LIGHT)
+	_fx.draw_circle(p, sz * 0.18, Color.WHITE)
