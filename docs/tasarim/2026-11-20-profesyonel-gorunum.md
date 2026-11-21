@@ -67,7 +67,7 @@ Her saldırı üç evreden geçer: **hazırlık → vuruş anı → toparlanma**
 | Toprakçı duvar | 0.12 | anında | 0.14 |
 
 - Kurallar [Önerim]:
-  - Saldırı sırasında **hareket serbest** (koşma, zıplama). Saldıran durdurulmaz.
+  - Saldırı sırasında **hareket kilitli** (koşu girdisi yok sayılır, yönü değişmez; zıplama tampona alınır, saldırı bitince çıkar) — kullanıcı kararı 2026-11-21. Öne kayma (kök hareketi) yalnızca Kılıççı komboda; diğerlerinde 0.
   - **Dash, hazırlık ve toparlanmayı iptal eder** (akış hiç kesilmez); vuruş anını iptal etmez.
   - Vuruş anı boyunca her rakip **en fazla bir kez** vurulur; vuruş alanı dövüşçünün **o anki** konumundan ve saldırının başladığı andaki nişan yönünden hesaplanır.
   - Mermiler (kaya, kanca) hazırlık sonunda doğar; duvar hazırlık sonunda çıkar.

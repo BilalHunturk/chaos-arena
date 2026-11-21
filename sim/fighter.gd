@@ -148,7 +148,10 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		dash_cd = 0.0
 		dash_used_in_air = false
 
-	if input.move.x > DEADZONE:
+	var attacking := attack_phase != Combat.PHASE_NONE
+	if attacking:
+		pass  # saldırı sırasında yürüyüş girdisi yönü değiştirmez
+	elif input.move.x > DEADZONE:
 		facing = 1
 	elif input.move.x < -DEADZONE:
 		facing = -1
@@ -186,16 +189,25 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 			vel *= Tuning.DASH_END_SPEED_MULT
 	else:
 		var accel := Tuning.GROUND_ACCEL if on_floor else Tuning.AIR_ACCEL
-		var target := clampf(input.move.x, -1.0, 1.0) * run_speed()
-		if absf(input.move.x) <= DEADZONE:
-			target = 0.0
-		vel.x = move_toward(vel.x, target, accel * dt)
+		var jump_in := input.jump
+		if attacking:
+			# Saldırı sırasında koşu yok: yerde durulur, havada ivme korunur; zıplama tampona gider.
+			if on_floor:
+				vel.x = move_toward(vel.x, 0.0, Tuning.GROUND_ACCEL * dt)
+			if input.jump:
+				jump_buffer = Tuning.JUMP_BUFFER_TIME
+			jump_in = false
+		else:
+			var target := clampf(input.move.x, -1.0, 1.0) * run_speed()
+			if absf(input.move.x) <= DEADZONE:
+				target = 0.0
+			vel.x = move_toward(vel.x, target, accel * dt)
 		# Tek yönlü platformda aşağı + zıpla: zıplama yok, platformun içinden inilir.
-		var dropping := input.jump and input.move.y > 0.5 and on_floor and map.one_way_floor_under(pos, size())
+		var dropping := jump_in and input.move.y > 0.5 and on_floor and map.one_way_floor_under(pos, size())
 		if dropping:
 			drop_timer = Tuning.DROP_THROUGH_TIME
 			jump_buffer = 0.0
-		if not dropping and (input.jump or jump_buffer > 0.0) and jumps_left > 0:
+		if not dropping and not attacking and (input.jump or jump_buffer > 0.0) and jumps_left > 0:
 			vel.y = -Tuning.JUMP_VELOCITY
 			jumps_left -= 1
 			jump_buffer = 0.0

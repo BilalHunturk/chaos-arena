@@ -26,7 +26,7 @@ func test_combo_root_motion_distance_on_open_ground():
 	assert_true(_root(a, "combo3_root") > _root(a, "combo1_root"), "bitirici daha çok kayar")
 
 
-func test_finisher_and_swing_move_more():
+func test_finisher_moves_more_swing_does_not():
 	make_world()
 	var a := put(1, 0, &"blade", 400)
 	a.combo_step = 2
@@ -39,23 +39,23 @@ func test_finisher_and_swing_move_more():
 	x0 = c.pos.x
 	w.step({2: _atk()})
 	run((0.08 + 0.08 + 0.02) * S)
-	assert_near(c.pos.x - x0, 20.0 * Tuning.CHAR_SCALE, 0.01, "savurma ~20 px × ölçek")
+	assert_near(c.pos.x - x0, 0.0, 0.01, "savurma: kayma yok (yalnızca Kılıççı)")
 
 
-func test_rock_and_wall_step_is_instant_and_small():
+func test_rock_and_wall_do_not_step():
 	make_world()
 	var e := put(1, 0, &"earth", 400)
 	var x0 := e.pos.x
 	w.step({1: _atk()})
 	run((0.10 + 0.02) * S)  # taş: vuruş evresi 0 sn, hazırlık sonunda tek adım
-	assert_near(e.pos.x - x0, 6.0 * Tuning.CHAR_SCALE, 0.01, "taş ~6 px × ölçek")
+	assert_near(e.pos.x - x0, 0.0, 0.01, "taş: kayma yok")
 	run(0.2 * S)
 	x0 = e.pos.x
 	e.attack_cd = 0.0
 	e.special_cd = 0.0
 	w.step({1: _special()})
 	run((0.12 + 0.02) * S)
-	assert_near(e.pos.x - x0, 6.0 * Tuning.CHAR_SCALE, 0.01, "duvar ~6 px × ölçek")
+	assert_near(e.pos.x - x0, 0.0, 0.01, "duvar: kayma yok")
 
 
 func test_root_motion_follows_aim_direction_left():

@@ -11,7 +11,7 @@ const DEFS := {
 		# Vuruş alanı çizime uyarlı: topuz ≈ 200 px uzanır, −9°..+31° süpürür (+~20° pay)
 		"swing_damage": 14, "swing_range": 114.0 * Tuning.CHAR_SCALE, "swing_arc_deg": 64.0, "swing_cd": 0.45,
 		"swing_windup": 0.08, "swing_active": 0.08, "swing_recovery": 0.14,
-		"swing_root": 20.0 * Tuning.CHAR_SCALE,  # vuruş evresinde nişan yönünde toplam öne kayma (px)
+		"swing_root": 0.0,  # vuruş evresinde nişan yönünde toplam öne kayma (px)
 		"hook_speed": 1500.0 * Tuning.CHAR_SCALE, "hook_range": 330.0 * Tuning.CHAR_SCALE, "hook_cd": 5.0, "hook_pull_speed": 1100.0 * Tuning.CHAR_SCALE,
 		"hook_damage": 5, "hook_max_pull_time": 0.4, "hook_stop_gap": 40.0 * Tuning.CHAR_SCALE, "hook_radius": 4.0 * Tuning.CHAR_SCALE,
 		"hook_windup": 0.08, "hook_active": 0.0, "hook_recovery": 0.12,
@@ -20,9 +20,9 @@ const DEFS := {
 		"name": "Toprakçı",
 		"hp": 85, "run_speed": 320.0 * Tuning.CHAR_SCALE, "body_size": Vector2(76, 84),
 		"rock_damage": 16, "rock_speed": 900.0 * Tuning.CHAR_SCALE, "rock_radius": 10.0 * Tuning.CHAR_SCALE, "rock_cd": 0.5, "rock_range": 1000.0 * Tuning.CHAR_SCALE,
-		"rock_windup": 0.10, "rock_active": 0.0, "rock_recovery": 0.12, "rock_root": 6.0 * Tuning.CHAR_SCALE,  # süre 0: tek adım
+		"rock_windup": 0.10, "rock_active": 0.0, "rock_recovery": 0.12, "rock_root": 0.0,  # süre 0: tek adım
 		"wall_size": Vector2(32, 96) * Tuning.CHAR_SCALE, "wall_life": 4.0, "wall_gap": 14.0 * Tuning.CHAR_SCALE, "wall_cd": 7.0,
-		"wall_windup": 0.12, "wall_active": 0.0, "wall_recovery": 0.14, "wall_root": 6.0 * Tuning.CHAR_SCALE,
+		"wall_windup": 0.12, "wall_active": 0.0, "wall_recovery": 0.14, "wall_root": 0.0,
 	},
 	&"blade": {  # Kılıç ustası — yakın, en hızlı, güçlü vuruşlar
 		"name": "Kılıççı",

@@ -99,13 +99,48 @@ func test_buffered_combo_hit():
 	assert_eq(e.hp, 80, "tamponlanan ikinci vuruş isabet etti")
 
 
-func test_move_during_attack():
+func test_no_run_movement_during_attack():
 	make_world()
-	var a := put(1, 0, &"blade", 400)
+	var a := put(1, 0, &"chain", 400)
 	w.step({1: press(true, false, Vector2.RIGHT, Vector2(1, 0))})
 	var x0 := a.pos.x
 	run(0.15, {1: press(false, false, Vector2.ZERO, Vector2(1, 0))})
-	assert_true(a.pos.x > x0 + 10.0, "saldırı boyunca yürüdü")
+	assert_true(absf(a.pos.x - x0) < 2.0, "saldırı sırasında koşu yok: %f" % (a.pos.x - x0))
+
+
+func test_air_attack_keeps_momentum():
+	make_world()
+	var a := put(1, 0, &"chain", 400, FLOOR_Y - 200.0)
+	a.on_floor = false
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	assert_true(a.attack_phase != Combat.PHASE_NONE)
+	a.vel.x = 150.0
+	w.step({1: press(false, false, Vector2.ZERO, Vector2(-1, 0))})
+	assert_near(a.vel.x, 150.0, 0.01, "havada ivme korunur, yönlendirme yok")
+	assert_true(a.vel.y > 0.0, "yerçekimi sürer")
+
+
+func test_jump_pressed_during_attack_fires_after():
+	make_world()
+	var a := put(1, 0, &"chain", 400)
+	w.step({1: press(true, false, Vector2.RIGHT)})
+	var j := InputFrame.new()
+	j.jump = true
+	var jumped_early := false
+	var n := 0
+	while a.attack_phase != Combat.PHASE_NONE and n < 200:
+		w.step({1: j})
+		n += 1
+		if a.vel.y < 0.0 and a.attack_phase != Combat.PHASE_NONE:
+			jumped_early = true
+	assert_true(not jumped_early, "saldırı sırasında zıplamadı")
+	var jumped := false
+	for i in ticks(0.3):
+		w.step({})
+		if a.vel.y < 0.0:
+			jumped = true
+			break
+	assert_true(jumped, "tampondaki zıplama saldırıdan sonra çıktı")
 
 
 func test_attack_events():
