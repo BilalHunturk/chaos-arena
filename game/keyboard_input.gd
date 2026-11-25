@@ -11,6 +11,7 @@ const KEYS := {
 	&"move_down": [KEY_S],
 	&"jump": [KEY_SPACE, KEY_W],
 	&"dash": [KEY_SHIFT],
+	&"special2": [KEY_Q, KEY_E],
 }
 const MOUSE := {
 	&"attack": MOUSE_BUTTON_LEFT,
@@ -52,4 +53,5 @@ func sample(mouse_world: Vector2, fighter_center: Vector2) -> InputFrame:
 	f.dash = Input.is_action_just_pressed(&"dash")
 	f.attack = Input.is_action_just_pressed(&"attack")
 	f.special = Input.is_action_just_pressed(&"special")
+	f.special2 = Input.is_action_just_pressed(&"special2")
 	return f

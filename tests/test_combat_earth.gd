@@ -13,7 +13,7 @@ func test_rock_travels_and_hits():
 	run(0.12 * S)  # hazırlık
 	assert_eq(w.projectiles.size(), 1)
 	run(0.4)
-	assert_eq(e.hp, 84)
+	assert_eq(e.hp, 100 - CharacterDefs.get_def(&"earth").rock_damage)
 	assert_eq(w.projectiles.size(), 0, "isabet edince yok oldu")
 
 
@@ -35,7 +35,7 @@ func test_rock_ignores_ally():
 	w.step({1: press(true, false, Vector2.RIGHT)})
 	run(0.5)
 	assert_eq(ally.hp, 100)
-	assert_eq(e.hp, 84, "takım arkadaşının içinden geçti")
+	assert_eq(e.hp, 100 - CharacterDefs.get_def(&"earth").rock_damage, "takım arkadaşının içinden geçti")
 
 
 func test_wall_blocks_enemy_not_ally():
@@ -59,7 +59,7 @@ func test_wall_blocks_enemy_rock():
 	w.step({1: press(false, true, Vector2.RIGHT)})
 	w.step({3: press(true, false, Vector2.LEFT)})
 	run(1.0)
-	assert_eq(a.hp, 85, "duvar kayayı durdurdu")
+	assert_eq(a.hp, CharacterDefs.get_def(&"earth").hp, "duvar kayayı durdurdu")
 	assert_eq(w.projectiles.size(), 0)
 
 
@@ -68,9 +68,10 @@ func test_wall_expires_after_4s():
 	put(1, 0, &"earth", 300)
 	w.step({1: press(false, true, Vector2.RIGHT)})
 	run(0.15 * S)  # hazırlık; duvar bu sırada doğar
-	run(3.8)
+	var life: float = CharacterDefs.get_def(&"earth").wall_life
+	run(life - 0.2)
 	assert_eq(_wall_count(), 1)
-	run(0.3)
+	run(0.35)
 	assert_eq(_wall_count(), 0)
 
 

@@ -82,9 +82,23 @@ const DEATH_COPY_SPEED := 90.0
 const DEATH_COPY_ALPHA := 0.7
 const SPRITE_GHOST_ALPHA := 0.35
 const FX_Z := 100
-const SHAKE_HIT := 3.0
-const SHAKE_DEATH := 10.0
-const SHAKE_DECAY := 40.0  ## piksel/saniye
+## Ekran sarsıntısı "travma" modeli (Eiserloh): olaylar travma ekler, kayma = SHAKE_MAX × travma², travma doğrusal söner.
+## Yalnızca yerel oyuncunun vurduğu ya da yediği olaylar sarsar; vuruş yönünde kısa bir itki de eklenir.
+const SHAKE_MAX := 12.0  ## travma 1'deki en büyük kayma (px)
+const SHAKE_HIT := 0.5  ## travma: hafif vuruş (~3 px)
+const SHAKE_HEAVY := 0.75  ## ağır vuruş (bitirici, atılma, kesinti) (~7 px)
+const SHAKE_DEATH := 0.9  ## öldürme/ölme (~10 px)
+const TRAUMA_DECAY := 4.0  ## travma/sn: hafif ~0,12 sn, ölüm ~0,22 sn
+const KICK_HIT := 3.0  ## vuruş yönündeki itki (px)
+const KICK_HEAVY := 7.0
+const KICK_DECAY := 30.0  ## itkinin üstel sönme hızı (1/sn)
+const STOP_JITTER := 3.0  ## isabet donmasında vurulanın titremesi (px; yerde yatay, havada dikey; giderek azalır)
+const STOP_JITTER_FREQ := 95.0
+const CARRIER_PULSE_FREQ := 6.0  ## taşıyıcı parıltısının nabız hızı (rad/sn)
+const BLOOD_COLOR := Color("#c0182f")
+const BLOOD_GRAVITY := 900.0
+const BLEED_DRIP_EVERY := 0.12  ## kanayan dövüşçüden damla aralığı (sn)
+const INTERRUPT_COLOR := Color("#ff9d3a")
 
 var alpha := 0.0
 var debug_hitboxes := false  ## F4: vuruş alanı katmanı
@@ -93,9 +107,13 @@ var shake_offset := Vector2.ZERO
 var _world: World
 var _interp: RenderInterp
 var _player_id := 0
-var _shake := 0.0
+var _trauma := 0.0
+var _kick := Vector2.ZERO
+var _jitter_life := {}  ## vurulan dövüşçü id -> titremenin toplam süresi
 var _time := 0.0
 var _flashes := {}  ## dövüşçü id -> kalan süre
+var _jitter := {}  ## vurulan dövüşçü id -> kalan titreme süresi (isabet donması)
+var _drip_clock := {}  ## kanayan dövüşçü id -> sonraki damlaya kalan süre
 var _trail_timers := {}  ## dövüşçü id -> kalan iz süresi
 var _ghost_clock := {}  ## dövüşçü id -> sonraki iz anına kalan süre
 var _ghosts: Array = []  ## {polys: Array[PackedVector2Array], t}
@@ -108,6 +126,9 @@ var _blur: Array = []  ## art görüntüler {texture, offset, xf, scarf, t}
 var _blur_clock := {}  ## dövüşçü id -> sonraki örneğe kalan süre
 var _slash_materials := {}  ## takım -> ShaderMaterial
 var _arcs: Array = []  ## {pos, dir, range, half, flip, t}
+var _rings: Array = []  ## genişleyen vurgu halkaları {pos, r0, r1, color, t, life}
+var _beams: Array = []  ## yankı patlaması ışınları {a, b, color, t, life}
+var _callouts: Array = []  ## kısa dövüş etiketleri {pos, text, color, t, life}
 var _sparks: Array = []  ## {pos, vel, kind, len, size, color, t}
 var _pieces: Array = []  ## {pts, pos, vel, rot, spin, color, t}
 var _copies: Array = []  ## çizim kopyaları {texture, offset, xf, vel, t, life, shrink, alpha}
@@ -137,8 +158,12 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_world = world
 	_interp = interp
 	_player_id = player_id
-	_shake = 0.0
+	_trauma = 0.0
+	_kick = Vector2.ZERO
 	_flashes.clear()
+	_jitter.clear()
+	_jitter_life.clear()
+	_drip_clock.clear()
 	_trail_timers.clear()
 	_ghost_clock.clear()
 	_dash_dirs.clear()
@@ -147,6 +172,9 @@ func setup(world: World, interp: RenderInterp, player_id: int) -> void:
 	_blur.clear()
 	_blur_clock.clear()
 	_arcs.clear()
+	_rings.clear()
+	_beams.clear()
+	_callouts.clear()
 	for sl in _slashes:
 		(sl.sprite as Node).queue_free()
 	_slashes.clear()
@@ -189,11 +217,102 @@ func consume_events() -> void:
 	for e in _world.events:
 		match e.type:
 			"hit":
-				_shake = maxf(_shake, SHAKE_HIT)
+				if e.kind == &"bleed":
+					_flashes[e.target] = FLASH_TIME * 0.5
+					_add_blood(e.pos, 7, 200.0)
+					continue
+				var heavy: bool = e.get("heavy", false)
+				if _involves_player(e):
+					_add_trauma(SHAKE_HEAVY if heavy else SHAKE_HIT, e.get("dir", Vector2.ZERO), KICK_HEAVY if heavy else KICK_HIT)
 				_flashes[e.target] = FLASH_TIME
+				_jitter[e.target] = Tuning.HITSTOP_HEAVY if heavy else Tuning.HITSTOP_LIGHT
+				_jitter_life[e.target] = _jitter[e.target]
 				_add_sparks(e.pos, e.kind)
+				if e.kind == &"lunge":
+					_add_blood(e.pos, 10, 320.0)
+			"interrupt":
+				if _involves_player(e):
+					_add_trauma(SHAKE_HEAVY)
+				for i in 12:  # kesinti: turuncu, uzun ışınlar
+					_sparks.append({"pos": e.pos, "vel": Vector2.from_angle(TAU * i / 12.0) * 420.0,
+						"kind": "line", "len": 22.0, "size": 3.0, "color": INTERRUPT_COLOR, "t": SPARK_TIME})
+				_add_callout(e.pos - Vector2(0, 28), "KESİNTİ!", INTERRUPT_COLOR)
+			"clash":
+				if e.get("a", -1) == _player_id or e.get("b", -1) == _player_id:
+					_add_trauma(SHAKE_HEAVY)
+				_rings.append({"pos": e.pos, "r0": 10.0, "r1": 74.0, "color": Color("#fff3a1"), "t": 0.22, "life": 0.22})
+				for i in 14:
+					_sparks.append({"pos": e.pos, "vel": Vector2.from_angle(TAU * i / 14.0) * randf_range(260.0, 480.0),
+						"kind": "line", "len": 20.0, "size": 2.6, "color": Color("#fff3a1"), "t": SPARK_TIME * 1.1})
+				_add_callout(e.pos - Vector2(0, 32), "ÇARPIŞMA!", Color("#fde047"))
+			"perfect_dodge":
+				if e.get("target", -1) == _player_id:
+					_add_trauma(0.3)
+				_rings.append({"pos": e.pos, "r0": 14.0, "r1": 88.0, "color": Color("#67e8f9"), "t": 0.26, "life": 0.26})
+				_add_callout(e.pos - Vector2(0, 36), "MÜKEMMEL KAÇIŞ!", Color("#67e8f9"))
+			"bleed_detonate":
+				if _involves_player(e):
+					_add_trauma(SHAKE_DEATH)
+				_rings.append({"pos": e.pos, "r0": 12.0, "r1": 92.0, "color": BLOOD_COLOR, "t": 0.28, "life": 0.28})
+				_add_blood(e.pos, 18, 420.0)
+				_add_callout(e.pos - Vector2(0, 34), "KAN PATLAMASI!", Color("#fb7185"))
+			"deflect":
+				_rings.append({"pos": e.pos, "r0": 8.0, "r1": 52.0, "color": Color.WHITE, "t": 0.18, "life": 0.18})
+				for i in 8:
+					_sparks.append({"pos": e.pos, "vel": Vector2.from_angle(TAU * i / 8.0) * 340.0,
+						"kind": "line", "len": 14.0, "size": 2.0, "color": Color.WHITE, "t": SPARK_TIME})
+				_add_callout(e.pos - Vector2(0, 24), "KESİLDİ!", Color.WHITE)
+			"wall_shatter", "wall_break":
+				if _involves_player(e):
+					_add_trauma(SHAKE_HEAVY if e.type == "wall_shatter" else SHAKE_HIT)
+				for i in 12:
+					var a := randf_range(-PI, 0.0)
+					_sparks.append({"pos": e.pos, "vel": Vector2.from_angle(a) * randf_range(160.0, 380.0),
+						"kind": "stone", "len": 0.0, "size": randf_range(3.5, 6.5), "color": STONE_COLOR, "t": SPARK_TIME * 1.6})
+				if e.type == "wall_shatter":
+					_add_callout(e.pos - Vector2(0, 30), "ŞARAPNEL!", Color("#fbbf24"))
+			"barricade_break":
+				_add_trauma(0.45)
+				for i in 14:
+					var a := randf_range(-PI, 0.0)
+					_sparks.append({"pos": e.pos, "vel": Vector2.from_angle(a) * randf_range(140.0, 360.0),
+						"kind": "stone", "len": 0.0, "size": randf_range(3.0, 6.0), "color": Palette.BARRICADE_WOOD_LIGHT, "t": SPARK_TIME * 1.8})
+				_add_callout(e.pos - Vector2(0, 32), "BARİKAT KIRILDI!", Color("#fbbf24"))
+			"portal":
+				_rings.append({"pos": e.from, "r0": 8.0, "r1": 58.0, "color": Color("#a855f7"), "t": 0.25, "life": 0.25})
+				_rings.append({"pos": e.to, "r0": 52.0, "r1": 10.0, "color": Color("#38bdf8"), "t": 0.25, "life": 0.25})
+			"pickup_heal":
+				_rings.append({"pos": e.pos, "r0": 10.0, "r1": 64.0, "color": Color("#4ade80"), "t": 0.28, "life": 0.28})
+				_add_callout(e.pos - Vector2(0, 26), "+%d CAN" % Tuning.HEAL_AMOUNT, Color("#4ade80"))
+			"pickup_buff":
+				if e.get("target", -1) == _player_id:
+					_add_trauma(0.4)
+				_rings.append({"pos": e.pos, "r0": 14.0, "r1": 88.0, "color": Color("#fbbf24"), "t": 0.32, "life": 0.32})
+				_add_callout(e.pos - Vector2(0, 32), "KAOS RÜNÜ!", Color("#fbbf24"))
+			"halftime":
+				_sparks.clear()
+				_beams.clear()
+				_rings.clear()
+				_trail_timers.clear()
+				_blur.clear()
+			"fissure_slam":
+				if _involves_player(e):
+					_add_trauma(SHAKE_HEAVY, Vector2.DOWN, KICK_HEAVY)
+				for i in 10:
+					_sparks.append({"pos": e.pos, "vel": Vector2(randf_range(-280.0, 280.0), randf_range(-240.0, -60.0)),
+						"kind": "stone", "len": 0.0, "size": randf_range(3.0, 5.5), "color": STONE_COLOR, "t": SPARK_TIME * 1.4})
+			"echo_burst":
+				if _involves_player(e):
+					_add_trauma(SHAKE_HEAVY)
+				_beams.append({"a": e.a, "b": e.b, "color": Palette.TEAM_SCARF[clampi(int(e.team), 0, 1)], "t": 0.24, "life": 0.24})
+			"anchor_bind":
+				_rings.append({"pos": e.pos, "r0": 18.0, "r1": 70.0, "color": CHAIN_LINK_LIGHT, "t": 0.24, "life": 0.24})
+				_add_callout(e.pos - Vector2(0, 34), "BAĞLANDI!", Color("#fcd34d"))
+			"slingshot":
+				_rings.append({"pos": e.pos, "r0": 10.0, "r1": 56.0, "color": Color("#fde68a"), "t": 0.2, "life": 0.2})
 			"death":
-				_shake = maxf(_shake, SHAKE_DEATH)
+				if _involves_player(e):
+					_add_trauma(SHAKE_DEATH)
 				_add_scatter(e.target)
 			"dash":
 				_trail_timers[e.target] = TRAIL_TIME
@@ -204,6 +323,21 @@ func consume_events() -> void:
 					_lunge_streaks.append({"id": e.source, "aim": e.dir, "t": LUNGE_STREAK_TIME})
 				elif not _add_slash(e):
 					_add_arc(e)
+
+
+## Olay yerel oyuncuyu ilgilendiriyor mu (vuran ya da vurulan)? Başkalarının kavgası ekranı sarsmaz.
+func _add_callout(pos: Vector2, text: String, color: Color) -> void:
+	_callouts.append({"pos": pos, "text": text, "color": color, "t": 0.72, "life": 0.72})
+
+
+func _involves_player(e: Dictionary) -> bool:
+	return e.get("target", -1) == _player_id or e.get("source", -1) == _player_id
+
+
+func _add_trauma(amount: float, dir := Vector2.ZERO, kick := 0.0) -> void:
+	_trauma = clampf(maxf(_trauma, amount), 0.0, 1.0)
+	if dir != Vector2.ZERO:
+		_kick += dir.normalized() * kick
 
 
 ## Çizimli karakterin kombo kılıç izi; çizimi yoksa false (yay izine düşülür). Atılma için hilal yok (bkz. _add_lunge_streak).
@@ -223,7 +357,7 @@ func _add_slash(e: Dictionary) -> bool:
 	var step := clampi(src.attack_step, 0, SLASH_SWEEP_DEG.size() - 1)
 	var fr: Dictionary = frames[mini(SLASH_FRAME, frames.size() - 1)]
 	var hand_x := src.size().x * 0.5 + SpriteView.HAND_FORWARD
-	var reach: float = src.def.combo_range + src.size().x * 0.5
+	var reach: float = Combat.melee_shape(src, &"combo").x
 	var sc := (reach - hand_x) / set.fx_length(&"slash")
 	var active: float = Combat.phase_duration(src, &"combo", Combat.PHASE_ACTIVE)
 	var mat := _slash_material(src.team).duplicate() as ShaderMaterial
@@ -282,20 +416,11 @@ func _add_arc(e: Dictionary) -> void:
 	var src: Fighter = _world.fighters.get(e.source)
 	if src == null:
 		return
-	var shape := _melee_shape(src, e.kind)
+	var shape := Combat.melee_shape(src, e.kind)
 	if shape == Vector2.ZERO:
 		return
 	_arcs.append({"pos": src.center(), "dir": e.dir, "range": shape.x, "half": deg_to_rad(shape.y) * 0.5,
 		"flip": -1.0 if (e.dir as Vector2).x < 0.0 else 1.0, "t": ARC_TIME})
-
-
-## Yakın saldırının yayı: (menzil, açı derece); yakın saldırı değilse sıfır.
-func _melee_shape(src: Fighter, kind: StringName) -> Vector2:
-	if kind == &"swing":
-		return Vector2(src.def.swing_range, src.def.swing_arc_deg)
-	if kind == &"combo":
-		return Vector2(src.def.combo_range + src.size().x * 0.5, src.def.combo_arc_deg)
-	return Vector2.ZERO
 
 
 func _add_sparks(pos: Vector2, kind: StringName) -> void:
@@ -376,12 +501,19 @@ func _add_death_copies(view: SpriteView) -> void:
 ## Her çizim karesinde iskeletleri yerleştirir, efekt zamanlayıcılarını ilerletir ve yeniden çizim ister.
 func advance(delta: float) -> void:
 	_time += delta
-	_shake = maxf(_shake - SHAKE_DECAY * delta, 0.0)
-	shake_offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * _shake
+	_trauma = maxf(_trauma - TRAUMA_DECAY * delta, 0.0)
+	_kick *= exp(-KICK_DECAY * delta)
+	shake_offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * SHAKE_MAX * _trauma * _trauma + _kick
 	for id in _flashes.keys():
 		_flashes[id] -= delta
 		if _flashes[id] <= 0.0:
 			_flashes.erase(id)
+	for id in _jitter.keys():
+		_jitter[id] -= delta
+		if _jitter[id] <= 0.0:
+			_jitter.erase(id)
+			_jitter_life.erase(id)
+	_update_bleed_drips(delta)
 	_update_rigs()
 	_update_blur(delta)
 	for id in _trail_timers.keys():
@@ -401,6 +533,11 @@ func advance(delta: float) -> void:
 	_tick_list(_lunge_streaks, delta)
 	_tick_list(_copies, delta)
 	_tick_list(_arcs, delta)
+	_tick_list(_rings, delta)
+	_tick_list(_beams, delta)
+	for co in _callouts:
+		co.pos.y -= 42.0 * delta
+	_tick_list(_callouts, delta)
 	for sl in _slashes:
 		sl.t -= delta
 		if sl.t > 0.0:
@@ -414,6 +551,8 @@ func advance(delta: float) -> void:
 		s.vel *= maxf(1.0 - 5.0 * delta, 0.0)
 		if s.kind == "stone":
 			s.vel.y += STONE_GRAVITY * delta
+		elif s.kind == "drop":
+			s.vel.y += BLOOD_GRAVITY * delta
 	_tick_list(_sparks, delta)
 	for p in _pieces:
 		p.pos += p.vel * delta
@@ -441,6 +580,13 @@ func _update_rigs() -> void:
 		if not view.visible:
 			continue
 		view.position = feet
+		if _jitter.has(id):  # isabet donmasında vurulan yerinde titrer: yerde yatay, havada dikey; giderek azalır
+			var amp := STOP_JITTER * clampf(_jitter[id] / maxf(_jitter_life.get(id, 1.0), 0.001), 0.0, 1.0)
+			var wob := sin(_time * STOP_JITTER_FREQ) * amp
+			if f.on_floor:
+				view.position.x += wob
+			else:
+				view.position.y += wob
 		if view is SpriteView:
 			(view as SpriteView).apply(sel.name, sel.u, AnimSelect.visual_facing(f))
 		else:
@@ -448,7 +594,15 @@ func _update_rigs() -> void:
 			rv.apply(rv.rig.clip(sel.name).sample(sel.u), AnimSelect.visual_facing(f))
 		view.set_flash(_flashes.get(id, 0.0) / FLASH_TIME)
 		var blink := f.invuln > 0.0 and int(f.invuln * 20.0) % 2 == 0
-		view.modulate.a = 0.55 if blink else 1.0
+		var alpha_vis := 0.55 if blink else 1.0
+		# LoL pusu çalısı gizlenmesi: dost/kendin yarı saydam görünür; düşman yakında değilse görünmez!
+		if f.stealthed:
+			var me: Fighter = _world.fighters.get(_player_id)
+			if me != null and f.team != me.team and f.center().distance_to(me.center()) > Tuning.BRUSH_REVEAL_DIST:
+				alpha_vis = 0.0
+			else:
+				alpha_vis = minf(alpha_vis, 0.42)
+		view.modulate.a = alpha_vis
 
 
 ## Yakın vuruş evresinde dövüşçünün çizimini örnekler; kısa ömürlü soluk art görüntüler hareketi bulanıklaştırır.
@@ -495,10 +649,28 @@ func _draw() -> void:
 	if _world == null:
 		return
 	_draw_tiles()
+	_draw_barricades()
+	_draw_portals_and_pickups()
 	_draw_bases()
 	_draw_walls()
+	_draw_carrier_glow()
 	_draw_flags()
 	_draw_projectiles()
+
+
+## Bayrak taşıyıcının arkasında taşınan bayrağın renginde nabız gibi atan parıltı (uzaktan seçilsin).
+func _draw_carrier_glow() -> void:
+	var pulse := 0.5 + 0.5 * sin(_time * CARRIER_PULSE_FREQ)
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		if not f.alive or f.carrying == -1:
+			continue
+		var c := _interp.pos_of("f%d" % id, alpha) - Vector2(0, f.size().y * 0.5)
+		var col := Palette.TEAM_SCARF[f.carrying]
+		var r := f.size().y * 0.75
+		for i in 3:
+			col.a = (0.10 + 0.08 * pulse) * (3 - i) / 3.0
+			draw_circle(c, r * (0.7 + 0.25 * i + 0.08 * pulse), col)
 
 
 func _draw_tiles() -> void:
@@ -512,42 +684,154 @@ func _draw_tiles() -> void:
 	for cy in range(y0, y1 + 1):
 		for cx in range(x0, x1 + 1):
 			var kind := map.tile_at(cx, cy)
-			if kind == MapData.ONE_WAY:
-				_draw_beam(cx * t, cy * t, t)
+			if kind == MapData.WIND:
+				_draw_wind_tile(cx, cy, t)
+			elif kind == MapData.BRUSH:
+				_draw_brush_tile(cx, cy, t)
+			elif kind == MapData.ONE_WAY:
+				_draw_beam(map, cx, cy, t)
 			elif kind == MapData.SOLID or kind == MapData.PAD:
 				_draw_tile(map, cx, cy, t, kind == MapData.PAD)
+
+
+func _draw_brush_tile(cx: int, cy: int, t: float) -> void:
+	var x := cx * t
+	var y := cy * t
+	var sway := sin(_time * 2.4 + float(cx) * 0.9) * 3.0
+	draw_rect(Rect2(x, y + 4.0, t, t - 4.0), Color("#1e462a", 0.55))
+	for k in 3:
+		var bx := x + 6.0 + k * 10.0
+		var pts := PackedVector2Array([
+			Vector2(bx - 5.0, y + t),
+			Vector2(bx + sway, y + 3.0 + float((cx + k) % 2) * 5.0),
+			Vector2(bx + 5.0, y + t),
+		])
+		draw_colored_polygon(pts, Color("#2c6b3d", 0.82) if k % 2 == 0 else Color("#3c8c4f", 0.78))
+
+
+func _draw_portals_and_pickups() -> void:
+	# Bağlı geçitler (1 <-> 2): dönen mor-camgöbeği halka
+	for pt in _world.map.portals:
+		var p: Vector2 = pt.pos
+		var c1 := Color("#a855f7") if int(pt.id) == 1 else Color("#38bdf8")
+		var c2 := Color("#38bdf8") if int(pt.id) == 1 else Color("#a855f7")
+		draw_circle(p, 24.0, Color(c1, 0.22))
+		draw_arc(p, 22.0, _time * 4.0, _time * 4.0 + PI * 1.4, 20, c1, 3.5)
+		draw_arc(p, 15.0, -_time * 5.2, -_time * 5.2 + PI * 1.3, 18, c2, 2.5)
+		draw_circle(p, 6.0, Color(1, 1, 1, 0.75))
+
+	# Şifa çeşmeleri (+) ve Kaos Rünü (!)
+	var bob := sin(_time * 4.5) * 4.0
+	for pk in _world.pickups:
+		var p: Vector2 = pk.pos
+		var is_heal: bool = pk.kind == "heal"
+		var col := Color("#4ade80") if is_heal else Color("#fbbf24")
+		var max_r := Tuning.HEAL_RESPAWN if is_heal else Tuning.BUFF_RESPAWN
+		if float(pk.respawn_timer) > 0.0:
+			var prog := 1.0 - clampf(float(pk.respawn_timer) / maxf(max_r, 0.01), 0.0, 1.0)
+			draw_arc(p, 16.0, 0.0, TAU, 24, Color(0, 0, 0, 0.3), 3.0)
+			draw_arc(p, 16.0, -PI * 0.5, -PI * 0.5 + TAU * prog, 24, Color(col, 0.75), 3.0)
+			continue
+		var cp := p + Vector2(0, bob)
+		draw_circle(cp, 20.0, Color(col, 0.22))
+		if is_heal:
+			draw_rect(Rect2(cp.x - 10.0, cp.y - 3.5, 20.0, 7.0), col)
+			draw_rect(Rect2(cp.x - 3.5, cp.y - 10.0, 7.0, 20.0), col)
+		else:
+			var dia := PackedVector2Array([cp + Vector2(0, -14), cp + Vector2(12, 0), cp + Vector2(0, 14), cp + Vector2(-12, 0)])
+			draw_colored_polygon(dia, col)
+			draw_polyline(dia + PackedVector2Array([dia[0]]), Color.WHITE, 2.0)
+
+
+func _draw_wind_tile(cx: int, cy: int, t: float) -> void:
+	var x := cx * t
+	var y := cy * t
+	var col := Palette.WIND_COLOR
+	col.a = 0.14
+	draw_rect(Rect2(x, y, t, t), col)
+	# Yukarı akan rüzgâr çizgileri
+	var phase := fposmod(_time * 2.8 + float(cx) * 0.37 + float(cy) * 0.21, 1.0)
+	var sy := y + t * (1.0 - phase)
+	var sx := x + t * (0.28 + 0.44 * fposmod(float(cx * 3 + cy) * 0.29, 1.0))
+	var streak := Palette.WIND_COLOR
+	streak.a = sin(phase * PI) * 0.65
+	draw_line(Vector2(sx, sy), Vector2(sx, maxf(y, sy - 14.0)), streak, 2.0)
 
 
 func _draw_tile(map: MapData, cx: int, cy: int, t: float, pad: bool) -> void:
 	var x := cx * t
 	var y := cy * t
-	draw_rect(Rect2(x, y, t, t), Palette.GROUND)
-	# taş derzleri: yatay orta derz + yarım karo kayan dikey derzler (karoya göre deterministik)
-	var line := Palette.GROUND_LINE
+	var zone := map.zone_index_at(x + t * 0.5) if map.asymmetric else 1
+	var body_col := Palette.FORT_GROUND if zone == 0 else (Palette.BAZAAR_GROUND if zone == 2 else Palette.GROUND)
+	var top_col := Palette.FORT_TOP if zone == 0 else (Palette.BAZAAR_TOP if zone == 2 else Palette.GROUND_TOP)
+	var line := Palette.FORT_LINE if zone == 0 else (Palette.BAZAAR_LINE if zone == 2 else Palette.GROUND_LINE)
+	draw_rect(Rect2(x, y, t, t), body_col)
 	var half := t * 0.5
 	draw_rect(Rect2(x, y + half - 1.0, t, 1.0), line)
 	var off := 0.0 if (cx + cy) % 2 == 0 else half
 	draw_rect(Rect2(x + off + t * 0.25, y, 1.0, half - 1.0), line)
 	draw_rect(Rect2(x + fposmod(off + half, t) + t * 0.25, y + half, 1.0, half), line)
 	if not map.is_solid(cx, cy - 1):
-		draw_rect(Rect2(x, y, t, TILE_TOP_H), Palette.GROUND_TOP)
+		draw_rect(Rect2(x, y, t, TILE_TOP_H), top_col)
+		# Hisar sur dişleri (her çift karoda küçük kale mazgalı vurgusu)
+		if map.asymmetric and zone == 0 and cy > 2 and cy < map.height - 3 and cx % 2 == 0:
+			draw_rect(Rect2(x + 4.0, y - 4.0, t - 8.0, 4.0), top_col)
 	if pad:  # ped: üstünde açık yukarı ok
 		var m := Vector2(x + half, y + half)
 		draw_colored_polygon(PackedVector2Array([m + Vector2(0, -9), m + Vector2(9, 2), m + Vector2(4, 2),
 			m + Vector2(4, 9), m + Vector2(-4, 9), m + Vector2(-4, 2), m + Vector2(-9, 2)]), Palette.PAD_MARK)
 
 
-## Tek yönlü platform: karonun üstünde ince tahta/taş kiriş ve altında küçük dayanaklar.
-func _draw_beam(x: float, y: float, t: float) -> void:
-	draw_rect(Rect2(x, y, t, BEAM_H), Palette.BEAM)
-	draw_rect(Rect2(x, y, t, 2.0), Palette.BEAM_TOP)
-	draw_rect(Rect2(x + 3.0, y + BEAM_H, 3.0, 4.0), Palette.BEAM)
-	draw_rect(Rect2(x + t - 6.0, y + BEAM_H, 3.0, 4.0), Palette.BEAM)
+## Tek yönlü platform: Hisar'da demir/taş köprü, Orta'da ahşap kiriş, Çarşı'da çizgili pazar tentesi!
+func _draw_beam(map: MapData, cx: int, cy: int, t: float) -> void:
+	var x := cx * t
+	var y := cy * t
+	var zone := map.zone_index_at(x + t * 0.5) if map.asymmetric else 1
+	var beam_col := Palette.FORT_BEAM if zone == 0 else (Palette.BAZAAR_BEAM if zone == 2 else Palette.BEAM)
+	var top_col := Palette.FORT_BEAM_TOP if zone == 0 else (Palette.BAZAAR_BEAM_TOP if zone == 2 else Palette.BEAM_TOP)
+	draw_rect(Rect2(x, y, t, BEAM_H), beam_col)
+	if map.asymmetric and zone == 2 and cx % 2 == 0:
+		# Kapalı Çarşı çizgili tente deseni
+		draw_rect(Rect2(x, y, t * 0.5, BEAM_H), top_col)
+	draw_rect(Rect2(x, y, t, 2.0), top_col)
+	draw_rect(Rect2(x + 3.0, y + BEAM_H, 3.0, 4.0), beam_col)
+	draw_rect(Rect2(x + t - 6.0, y + BEAM_H, 3.0, 4.0), beam_col)
+
+
+## Kırılabilir harita barikatları: sağlamken ahşap + demir şeritli kapı, kırılınca yeniden kurulum çerçevesi.
+func _draw_barricades() -> void:
+	for b in _world.barricades:
+		var r: Rect2 = b.rect
+		if int(b.hp) <= 0:
+			var prog := 1.0 - clampf(float(b.respawn_timer) / maxf(Tuning.BARRICADE_RESPAWN, 0.01), 0.0, 1.0)
+			draw_rect(r, Color(Palette.BARRICADE_WOOD, 0.14))
+			draw_rect(r, Color(Palette.BARRICADE_WOOD_LIGHT, 0.45), false, 1.5)
+			var fill_h := r.size.y * prog
+			draw_rect(Rect2(r.position.x, r.end.y - fill_h, r.size.x, fill_h), Color(Palette.BARRICADE_WOOD_LIGHT, 0.22))
+			continue
+		draw_rect(r, Palette.BARRICADE_WOOD)
+		var planks := maxi(roundi(r.size.y / 24.0), 2)
+		var ph := r.size.y / planks
+		for i in planks:
+			var py := r.position.y + i * ph
+			draw_rect(Rect2(r.position.x + 2.0, py + 2.0, r.size.x - 4.0, ph - 4.0), Palette.BARRICADE_WOOD_LIGHT)
+			if i % 2 == 1:
+				draw_rect(Rect2(r.position.x, py - 2.0, r.size.x, 4.0), Palette.BARRICADE_IRON)
+		draw_rect(r, Palette.BARRICADE_IRON, false, 2.0)
+		var ratio := clampf(float(b.hp) / maxf(float(b.max_hp), 1.0), 0.0, 1.0)
+		if ratio < 1.0:
+			# Çatlak çizgileri ve can çubuğu
+			var c := r.get_center()
+			draw_line(c + Vector2(-10, -18), c + Vector2(8, 4), Color(0.1, 0.06, 0.04, 0.85), 2.0)
+			draw_line(c + Vector2(8, 4), c + Vector2(-6, 22), Color(0.1, 0.06, 0.04, 0.85), 2.0)
+			var bar := Rect2(r.position.x, r.position.y - 8.0, r.size.x, 4.0)
+			draw_rect(bar, Color(0, 0, 0, 0.6))
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Color("#fbbf24"))
 
 
 func _draw_bases() -> void:
 	for team in 2:
-		var p := _world.map.base_pos[team]
+		var p := _world.ctf.base_of(team)
 		var c := Palette.TEAM_BODY[team]
 		c.a = 0.16
 		draw_circle(p, Tuning.FLAG_PICKUP_RADIUS * 1.6, c)
@@ -570,6 +854,11 @@ func _draw_walls() -> void:
 			draw_colored_polygon(_t_poly(cell.get_center(), cell.size.x - 2.0, cell.size.y - 2.0, 0.0), stone)
 			draw_rect(Rect2(cell.position.x + 1.0, cell.position.y + 1.0, cell.size.x - 2.0, 2.0), Palette.stone_light(team))
 		draw_rect(r, Palette.TEAM_BODY[team], false, 2.0)
+		if wall.has("hp") and wall.has("max_hp") and int(wall.hp) < int(wall.max_hp):
+			var ratio := clampf(float(wall.hp) / maxf(float(wall.max_hp), 1.0), 0.0, 1.0)
+			var bar := Rect2(r.position.x, r.position.y - 8.0, r.size.x, 4.0)
+			draw_rect(bar, Color(0, 0, 0, 0.55))
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), Palette.TEAM_ACCENT[team])
 
 
 ## T biçimli taş bloğun çokgeni (merkez c, genişlik w, yükseklik h, dönüş rot).
@@ -591,8 +880,11 @@ func _draw_flags() -> void:
 		var cloth := PackedVector2Array([top, top + Vector2(26, 8), top + Vector2(0, 16)])
 		draw_colored_polygon(cloth, Palette.TEAM_ACCENT[flag.team])
 		draw_polyline(PackedVector2Array([cloth[0], cloth[1], cloth[2], cloth[0]]), Palette.TEAM_BODY[flag.team], 2.0)
-		if flag.state == FlagState.DROPPED:
-			draw_arc(p - Vector2(0, 24), 22.0, 0.0, TAU, 24, Palette.TEAM_BODY[flag.team], 2.0)
+		if flag.state == FlagState.DROPPED:  # üsse dönüş geri sayımı: halka saat yönünde boşalır
+			var left := clampf(flag.drop_timer / maxf(Tuning.FLAG_RETURN_TIME, 0.001), 0.0, 1.0)
+			var ring_c := p - Vector2(0, 24)
+			draw_arc(ring_c, 26.0, 0.0, TAU, 32, Color(0, 0, 0, 0.35), 5.0)
+			draw_arc(ring_c, 26.0, -PI * 0.5, -PI * 0.5 + TAU * left, 32, Palette.TEAM_SCARF[flag.team], 4.0)
 
 
 func _draw_projectiles() -> void:
@@ -600,8 +892,16 @@ func _draw_projectiles() -> void:
 		if p.kind == "hook":
 			continue  # kanca ve zinciri efekt katmanında çizilir
 		var pos := _interp.pos_of("p%d" % p.id, alpha)
-		# taş: küçük, dönen T bloğu (Toprakçı'nın elindeki taşla aynı biçim), takım taş tonunda
 		var team: int = p.team
+		if p.kind == "anchor":
+			var dir: Vector2 = (p.vel as Vector2).normalized()
+			var side := dir.orthogonal()
+			draw_circle(pos, p.radius * 0.65, MACE_DARK)
+			draw_line(pos - dir * 16.0, pos + dir * 12.0, CHAIN_LINK_LIGHT, 3.5)
+			draw_line(pos - side * 14.0, pos + side * 14.0, Palette.TEAM_SCARF[team], 3.5)
+			draw_circle(pos, p.radius * 0.35, Palette.TEAM_ACCENT[team])
+			continue
+		# taş: küçük, dönen T bloğu (Toprakçı'nın elindeki taşla aynı biçim), takım taş tonunda
 		var size: float = p.radius * 2.2
 		var blk := _rock_block()
 		if not blk.is_empty():  # Toprakçı çizimli: çizilmiş taş bloğu, dönerek
@@ -649,10 +949,12 @@ func _draw_effects() -> void:
 	for s in _sparks:
 		_draw_spark(s)
 	_draw_swing_chains()
+	_draw_ability_fx()
 	_draw_glints()
 	_draw_hooks()
 	for id in _world.fighters:
 		_draw_fighter_overlay(_world.fighters[id])
+	_draw_callouts()
 	if debug_hitboxes:
 		_draw_debug()
 
@@ -682,7 +984,7 @@ func _draw_debug() -> void:
 		if f.lunging:
 			_fx.draw_rect(body.grow(Tuning.LUNGE_HIT_MARGIN), DEBUG_ATTACK, false, DEBUG_LINE)
 		if f.attack_phase == Combat.PHASE_ACTIVE:
-			var shape := _melee_shape(f, f.attack_kind)
+			var shape := Combat.melee_shape(f, f.attack_kind)
 			if shape != Vector2.ZERO:
 				_draw_debug_sector(body.get_center(), f.attack_aim.angle(), deg_to_rad(shape.y) * 0.5, shape.x)
 	for p in _world.projectiles:
@@ -753,6 +1055,34 @@ func _draw_spark(s: Dictionary) -> void:
 			_fx.draw_circle(s.pos, s.size * (1.5 - k), c)
 		"stone":
 			_fx.draw_rect(Rect2(s.pos - Vector2.ONE * s.size, Vector2.ONE * s.size * 2.0), c)
+		"drop":
+			_fx.draw_circle(s.pos, s.size * (0.6 + 0.4 * k), c)
+
+
+## Kan damlaları: yukarı-yana saçılıp düşer.
+func _add_blood(pos: Vector2, count: int, speed: float) -> void:
+	for i in count:
+		var a := randf_range(-PI * 0.95, -PI * 0.05)
+		_sparks.append({"pos": pos, "vel": Vector2.from_angle(a) * randf_range(speed * 0.3, speed),
+			"kind": "drop", "len": 0.0, "size": randf_range(2.0, 3.5), "color": BLOOD_COLOR, "t": SPARK_TIME * 1.6})
+
+
+## Kanayan dövüşçülerin gövdesinden aralıklarla damla düşer.
+func _update_bleed_drips(delta: float) -> void:
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		if not f.alive or f.bleed_time <= 0.0:
+			_drip_clock.erase(id)
+			continue
+		_drip_clock[id] = _drip_clock.get(id, 0.0) - delta
+		if _drip_clock[id] > 0.0:
+			continue
+		_drip_clock[id] = BLEED_DRIP_EVERY
+		var feet := _interp.pos_of("f%d" % id, alpha)
+		var s := f.size()
+		var p := feet + Vector2(randf_range(-0.35, 0.35) * s.x, -randf_range(0.35, 0.8) * s.y)
+		_sparks.append({"pos": p, "vel": Vector2(randf_range(-30.0, 30.0), randf_range(-40.0, 10.0)),
+			"kind": "drop", "len": 0.0, "size": randf_range(1.8, 2.8), "color": BLOOD_COLOR, "t": SPARK_TIME * 1.6})
 
 
 ## Kılıç/zincir ucunun izlediği yay: gerçek vuruş yayı boyunca süpürülen soluk bir iz.
@@ -812,11 +1142,135 @@ func _draw_fighter_overlay(f: Fighter) -> void:
 	if f.carrying != -1:
 		_fx.draw_circle(Vector2(feet.x, top - 6.0), 5.0, Palette.TEAM_BODY[f.carrying])
 		_fx.draw_circle(Vector2(feet.x, top - 6.0), 3.0, Palette.TEAM_ACCENT[f.carrying])
-	# can çubuğu (oyuncununki HUD'da)
-	if f.id != _player_id:
+	if f.id == _player_id:
+		# Yerel oyuncu işareti: 6 kişilik kaosta kendini tek bakışta bulmak için küçük altın ok.
+		var tip := Vector2(feet.x, top - 10.0)
+		var tri := PackedVector2Array([tip, tip + Vector2(-6.0, -9.0), tip + Vector2(6.0, -9.0)])
+		_fx.draw_colored_polygon(tri, Color("#fde047"))
+		_fx.draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0.1, 0.08, 0.04, 0.85), 1.5)
+	else:
+		var me: Fighter = _world.fighters.get(_player_id)
+		if f.stealthed and me != null and f.team != me.team and f.center().distance_to(me.center()) > Tuning.BRUSH_REVEAL_DIST:
+			return
 		var top_left := Vector2(feet.x - BAR_WIDTH * 0.5, top - 16.0)
 		_fx.draw_rect(Rect2(top_left, Vector2(BAR_WIDTH, 4.0)), Color(0, 0, 0, 0.6))
 		_fx.draw_rect(Rect2(top_left, Vector2(BAR_WIDTH * float(f.hp) / float(f.def.hp), 4.0)), Color("#4ade80"))
+
+
+## Yeni özgün yeteneklerin görsel efektleri: Zincir Girdabı, Mıhlı Çapa, Taş Çemberi, Yer Yarığı, Yankı Kesisi, Halkalar.
+func _draw_ability_fx() -> void:
+	for id in _world.fighters:
+		var f: Fighter = _world.fighters[id]
+		if not f.alive:
+			continue
+		var feet := _interp.pos_of("f%d" % id, alpha)
+		var c := feet - Vector2(0, f.size().y * 0.5)
+		var col := Palette.TEAM_SCARF[clampi(f.team, 0, Palette.TEAM_SCARF.size() - 1)]
+		# Kaos Rünü güçlendirme aurası
+		if f.buff_timer > 0.0:
+			var pulse := 0.5 + 0.5 * sin(_time * 12.0)
+			_fx.draw_arc(c, f.size().y * 0.58 + pulse * 5.0, 0.0, TAU, 28, Color("#fbbf24", 0.75), 3.0)
+			_fx.draw_circle(c, f.size().y * 0.52, Color("#fbbf24", 0.14))
+		# Zincir Girdabı: 360° hızla dönen çift zincir + topuz halkası!
+		if f.whirl_timer > 0.0:
+			var rad: float = float(f.def.get("whirl_radius", 168.0))
+			var spin := _time * 18.0
+			var fill := col
+			fill.a = 0.12
+			_fx.draw_circle(c, rad, fill)
+			_fx.draw_arc(c, rad, 0.0, TAU, 36, Color(col, 0.55), 3.0)
+			for k in 2:
+				var a := spin + float(k) * PI
+				var tip := c + Vector2.from_angle(a) * rad
+				_fx.draw_line(c, tip, CHAIN_LINK_DARK, 4.0)
+				_fx.draw_line(c, tip, CHAIN_LINK_LIGHT, 2.0)
+				_fx.draw_circle(tip, MACE_RADIUS * 1.15, MACE_DARK)
+				_fx.draw_circle(tip - Vector2(2, 2), MACE_RADIUS * 0.55, MACE_LIGHT)
+				_fx.draw_arc(c, rad, a - 0.85, a, 12, Color(Palette.LIGHT, 0.7), 3.5)
+		# Mıhlı Çapa bağı: bağlı dövüşçü etrafında halka + zincir çizgisi!
+		if f.tether_timer > 0.0:
+			var tp: Vector2 = f.tether_pos
+			var tr: float = f.tether_radius
+			_fx.draw_arc(tp, tr, 0.0, TAU, 32, Color("#fbbf24", 0.45), 2.0)
+			_fx.draw_line(tp, c, CHAIN_LINK_DARK, 4.5)
+			_fx.draw_line(tp, c, Color("#fbbf24", 0.9), 2.0)
+			_fx.draw_circle(tp, 8.0, MACE_DARK)
+			_fx.draw_circle(tp, 4.0, Color("#fbbf24"))
+		# Toprakçı Dönen Taş Çemberi: 3 yörünge T-taşı!
+		if f.orbit_timer > 0.0:
+			var count := int(f.def.get("orbit_count", 3))
+			var rad := float(f.def.get("orbit_radius", 98.0))
+			_fx.draw_arc(c, rad, 0.0, TAU, 28, Color(Palette.stone_light(f.team), 0.35), 2.0)
+			for i in count:
+				var a := f.orbit_angle + TAU * float(i) / float(count)
+				var sp := c + Vector2.from_angle(a) * rad
+				var poly := _t_poly(sp, 24.0, 24.0, a * 2.0)
+				_fx.draw_colored_polygon(poly, Palette.stone_light(f.team))
+				_fx.draw_polyline(poly + PackedVector2Array([poly[0]]), Palette.TEAM_BODY[f.team], 2.0)
+		# Hilal Süpürmesi: geniş 300° takım rengi hilal yayı!
+		if f.attack_kind == &"crescent" and f.attack_phase == Combat.PHASE_ACTIVE:
+			var rad: float = float(f.def.get("crescent_radius", 172.0))
+			var half := deg_to_rad(float(f.def.get("crescent_arc_deg", 300.0))) * 0.5
+			var base := f.attack_aim.angle()
+			var u := _phase_u(f)
+			var cur := lerpf(base - half, base + half, u)
+			_fx.draw_arc(c, rad * 0.92, base - half, cur, 28, Color(col, 0.55), 14.0)
+			_fx.draw_arc(c, rad, base - half, cur, 28, Color(Palette.FLASH, 0.9), 4.0)
+
+	# Alan tehlikeleri: Yer Yarığı taş dişleri ve Yankı Kesisi çizgileri
+	for h in _world.hazards:
+		var team: int = clampi(int(h.team), 0, 1)
+		if h.kind == "fissure":
+			var p: Vector2 = h.pos
+			var dir_x: float = float(h.dir)
+			var ht: float = float(h.height)
+			var spike := PackedVector2Array([
+				p + Vector2(-22.0, 0.0),
+				p + Vector2(dir_x * 6.0, -ht),
+				p + Vector2(22.0, 0.0),
+			])
+			_fx.draw_colored_polygon(spike, Palette.stone(team))
+			_fx.draw_polyline(PackedVector2Array([spike[0], spike[1], spike[2], spike[0]]), Palette.TEAM_ACCENT[team], 2.5)
+			var trail := PackedVector2Array([
+				p + Vector2(-dir_x * 36.0, 0.0),
+				p + Vector2(-dir_x * 16.0, -ht * 0.55),
+				p + Vector2(0.0, 0.0),
+			])
+			_fx.draw_colored_polygon(trail, Palette.stone_light(team))
+		elif h.kind == "echo_line":
+			var a: Vector2 = h.a
+			var b: Vector2 = h.b
+			var prog := 1.0 - clampf(float(h.timer) / maxf(float(h.max_timer), 0.001), 0.0, 1.0)
+			var col := Palette.TEAM_SCARF[team]
+			_fx.draw_line(a, b, Color(col, 0.35 + 0.55 * prog), 4.0 + 6.0 * prog)
+			_fx.draw_line(a, b, Color(Palette.FLASH, 0.65 + 0.35 * prog), 1.5 + 2.5 * prog)
+
+	# Genişleyen etki halkaları (Clash, Perfect Dodge, Patlama, Deflect)
+	for rg in _rings:
+		var k := 1.0 - clampf(float(rg.t) / maxf(float(rg.life), 0.001), 0.0, 1.0)
+		var r := lerpf(float(rg.r0), float(rg.r1), k)
+		var col: Color = rg.color
+		col.a = (1.0 - k) * 0.9
+		_fx.draw_arc(rg.pos, r, 0.0, TAU, 32, col, lerpf(5.0, 1.5, k))
+
+	# Yankı patlaması ışınları
+	for bm in _beams:
+		var k := clampf(float(bm.t) / maxf(float(bm.life), 0.001), 0.0, 1.0)
+		var col: Color = bm.color
+		col.a = k * 0.85
+		_fx.draw_line(bm.a, bm.b, col, 26.0 * k)
+		_fx.draw_line(bm.a, bm.b, Color(1, 1, 1, k), 8.0 * k)
+
+
+func _draw_callouts() -> void:
+	var font := ThemeDB.fallback_font
+	for co in _callouts:
+		var k := clampf(float(co.t) / maxf(float(co.life), 0.001), 0.0, 1.0)
+		var col: Color = co.color
+		col.a = minf(k * 1.6, 1.0)
+		var p: Vector2 = co.pos
+		_fx.draw_string(font, p + Vector2(-80, 1), co.text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 16, Color(0, 0, 0, col.a * 0.75))
+		_fx.draw_string(font, p + Vector2(-80, 0), co.text, HORIZONTAL_ALIGNMENT_CENTER, 160.0, 16, col)
 
 
 ## Evre ilerlemesi (0..1), AnimSelect ile aynı (ara değerlemeli).
@@ -826,24 +1280,32 @@ func _phase_u(f: Fighter) -> float:
 
 
 ## Savurma topuzunun duruşu (yalnızca görüntü): {"a": gövde merkezinden yerel açı (0 = ileri, + = aşağı), "r": uzaklık, "wave": 0..1}.
-## Hazırlıkta aşağı-geriden başlayıp geriden dönerek vuruş yayının başına gelir; vuruşta sim'deki yay (−açı/2..+açı/2, menzil)
-## boyunca süpürür; toparlanmada çarpıp aşağı sarkar.
+## Kombo vuruşuna göre (sim'deki yay ve menzil o vuruşunki):
+##   1: hazırlıkta aşağı-geriden başın üstünden dönerek yayın üst ucuna gelir, yayı üstten alta süpürür;
+##   2: hazırlıkta alttan sarkaç gibi öne gelir, yayı alttan üste süpürür (ters savurma);
+##   3: hazırlıkta başın üstünde iki tur döner (bitirici uyarısı), geniş yayı üstten alta süpürür.
+## Toparlanmada çarpıp aşağı sarkar.
 func _swing_pose(f: Fighter, u: float) -> Dictionary:
-	var reach: float = f.def.swing_range
-	var half := deg_to_rad(f.def.swing_arc_deg) * 0.5
+	var shape := Combat.melee_shape(f, &"swing")
+	var reach := shape.x
+	var half := deg_to_rad(shape.y) * 0.5
 	var phi := atan2(f.attack_aim.y, maxf(absf(f.attack_aim.x), 0.0001))
-	var start := phi - half  ## vuruş yayının başı
-	var end := phi + half
+	var rising := f.attack_step == 1
+	var start := phi + half if rising else phi - half  ## vuruş yayının başı
+	var end := phi - half if rising else phi + half
 	match f.attack_phase:
 		Combat.PHASE_WINDUP:
 			var hang := deg_to_rad(SWING_HANG_DEG)
 			var e := pow(u, 1.6)
-			return {"a": lerpf(hang, start + TAU, e), "r": lerpf(SWING_HANG_REACH, 1.0, e * e) * reach, "wave": 0.0}
+			var spins := 0.0 if rising else (2.0 if f.attack_step >= 2 else 1.0)  ## başın üstünden dönüş sayısı
+			return {"a": lerpf(hang, start + TAU * spins, e) + (TAU if rising else 0.0),
+				"r": lerpf(SWING_HANG_REACH, 1.0, e * e) * reach, "wave": 0.0, "spin": -1.0 if rising else 1.0}
 		Combat.PHASE_ACTIVE:
-			return {"a": lerpf(start, end, u) + TAU, "r": reach, "wave": 0.0}
+			return {"a": lerpf(start, end, u) + TAU, "r": reach, "wave": 0.0, "spin": -1.0 if rising else 1.0}
 		_:
 			var e := 1.0 - pow(1.0 - u, 2.0)
-			return {"a": lerpf(end, deg_to_rad(SWING_REST_DEG), e) + TAU, "r": lerpf(1.0, 0.3, e) * reach, "wave": 1.0 - u}
+			return {"a": lerpf(end, deg_to_rad(SWING_REST_DEG), e) + TAU, "r": lerpf(1.0, 0.3, e) * reach, "wave": 1.0 - u,
+				"spin": 1.0}
 
 
 ## Zincirci savurması: elden topuza halkalı zincir; topuz vuruş yayında. Boyalı zincir karelerden silinmiştir.
@@ -861,15 +1323,16 @@ func _draw_swing_chains() -> void:
 		var pose := _swing_pose(f, _phase_u(f))
 		var a: float = pose.a
 		var mace := center + Vector2(sx * cos(a), sin(a)) * float(pose.r)
-		_draw_rope(_fx.to_local(rv.hand_point()), _fx.to_local(mace), a, sx, f.def.swing_range, pose.wave)
+		_draw_rope(_fx.to_local(rv.hand_point()), _fx.to_local(mace), a, sx, Combat.melee_shape(f, &"swing").x, pose.wave, pose.spin)
 
 
 ## El → topuz: gevşeklikle sarkan, süpürme yönünün tersine geride kalan, toparlanmada dalgalanan halkalı zincir + topuz.
-func _draw_rope(hand: Vector2, mace: Vector2, a: float, sx: float, length: float, wave: float) -> void:
+## spin: topuzun açı artış yönü (+1 üstten alta, -1 ters savurma).
+func _draw_rope(hand: Vector2, mace: Vector2, a: float, sx: float, length: float, wave: float, spin := 1.0) -> void:
 	var d := hand.distance_to(mace)
 	var axis := (mace - hand) / maxf(d, 0.001)
 	var perp := Vector2(-axis.y, axis.x)
-	var tangent := Vector2(-sx * sin(a), cos(a))  # topuzun dönme yönü
+	var tangent := Vector2(-sx * sin(a), cos(a)) * spin  # topuzun dönme yönü
 	var lag := -tangent.dot(perp) * SWING_LAG * length  # geride kalan yana eğrilik
 	var slack := sqrt(maxf(length * length * 0.8 - d * d, 0.0)) * SWING_SLACK
 	var ctrl := (hand + mace) * 0.5 + perp * lag + Vector2(0, slack)

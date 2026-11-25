@@ -336,7 +336,7 @@ static func _add_attack_clips(rig: RigDef, def: Dictionary) -> void:
 		_with(_whip(30.0, 215.0, 20.0), {"reel": [8.0, 7.0, 6.0, 5.0, 4.0, 3.5, 3.0]}))
 	var s_settle := _with(guard, {"lean": -2.0, "hip": Vector2(1, 1.0), "arm": [60.0, 0.0], "tail": [12.0, -16.0], "flap": 8.0})
 	s_settle.merge(_coil(70.0, 10.0), true)
-	_attack(rig, "swing", [def.swing_windup, def.swing_active, def.swing_recovery],
+	_attack(rig, "swing", [def.swing1_windup, def.swing1_active, def.swing1_recovery],  # iskelet tek savurma gösterir
 		[_key(0.0, guard), _key(0.45, s_back, "out"), _key(1.0, s_start, "in")],
 		[_key(0.0, s_start), _key(0.5, s_mid, "linear"), _key(1.0, s_end, "out")],
 		[_key(0.0, s_end), _key(0.35, s_recoil, "out"), _key(0.7, s_settle, "inout"), _key(1.0, guard, "inout")])

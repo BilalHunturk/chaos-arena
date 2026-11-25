@@ -47,6 +47,8 @@ PAD = 1  # tuval kenar boşluğu (oyun pikseli)
 #  anims : (ad, ilk_kare, kare_sayısı) sayfadaki sıralı karelere dilim
 #  gauge : "ref" (ölçek referansı), ("height", [kare...]) yerde duran kareler,
 #          "band" (sarık şeridi alanı), "turban" (sarık genişliği oranı)
+#  fix   : göstergenin şaştığı sayfalar için elle ölçek çarpanı (baş boyu beklemeyle eşitlenecek şekilde
+#          ölçülür; ör. kılıç sarığın önüne geçince sarık geniş ölçülür ve sayfa küçük kalır)
 #  ground: yere basan kare indeksleri (sayfa içi); verilmezse satırın en alt
 #          noktasına yakın olanlar otomatik seçilir
 CHARACTERS = {
@@ -60,13 +62,13 @@ CHARACTERS = {
                 gauge=("height", [8, 15]),
                 ground=[0, 1, 2, 4, 5, 6, 7, 8, 9, 14, 15],
             ),
-            "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="turban", ground=[]),
-            "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="turban", ground=[0, 1, 3]),
+            "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="turban", ground=[], fix=1.07),
+            "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="turban", ground=[0, 1, 3], fix=1.3),
             # 12 karelik sayfalar (4x3, ızgara çizgili): 0-3 hazırlık, 4-7 vuruş, 8-11 toparlanma
             "lunge_4x3": dict(cols=4, rows=3, anims=[("lunge", 0, 12)], gauge="turban", grid=True),
             "combo1_4x3": dict(cols=4, rows=3, anims=[("combo1", 0, 12)], gauge="turban", grid=True),
-            "combo2_4x3": dict(cols=4, rows=3, anims=[("combo2", 0, 12)], gauge="turban", grid=True),
-            "combo3_4x3": dict(cols=4, rows=3, anims=[("combo3", 0, 12)], gauge="turban", grid=True),
+            "combo2_4x3": dict(cols=4, rows=3, anims=[("combo2", 0, 12)], gauge="turban", grid=True, fix=1.12),
+            "combo3_4x3": dict(cols=4, rows=3, anims=[("combo3", 0, 12)], gauge="turban", grid=True, fix=1.375),
         },
         # kılıç izi: sayfa, kare sayısı, tam hilalin (3. kare) kaynaktaki uzunluğu -> fx_length oyun px
         "fx": dict(sheet="slash_fx_4x1", name="slash", cols=4, full=2, length=128.0),
@@ -84,7 +86,7 @@ CHARACTERS = {
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="cap", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="cap", ground=[0, 1, 3]),
             # fırlatıştan sonraki karelerde (6-9) ayrık taş + hız çizgileri silinir (taşı mermi taşır: ekranda tek blok)
-            "rock_4x3": dict(cols=4, rows=3, anims=[("rock", 0, 12)], gauge="cap", grid=True,
+            "rock_4x3": dict(cols=4, rows=3, anims=[("rock", 0, 12)], gauge="cap", grid=True, fix=0.88,
                              erase_boxes=[(960, 440, 1085, 545), (1335, 440, 1448, 545), (268, 795, 362, 885), (655, 790, 723, 845)]),
             "wall_4x3": dict(cols=4, rows=3, anims=[("wall", 0, 12)], gauge="cap", grid=True),
         },
@@ -98,7 +100,7 @@ CHARACTERS = {
             "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge="band", ground=[0, 1, 6, 7]),
             "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge="band", ground=[]),
             "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="band", ground=[0, 1, 3]),
-            "hook_4x3": dict(cols=4, rows=3, anims=[("hook", 0, 12)], gauge="band", grid=True),
+            "hook_4x3": dict(cols=4, rows=3, anims=[("hook", 0, 12)], gauge="band", grid=True, fix=0.87),
             # zincir oyunda çizilir: boyalı zincir/topuz silinir; hands = zincirin çıktığı el (sayfa pikseli, kare başına)
             "swing_4x3": dict(cols=4, rows=3, anims=[("swing", 0, 12)], gauge=("height", [0, 11]), strip_chain=True, grid=True,
                               erase_boxes=[(600, 412, 712, 482)],  # kare 5: bulanık zincir izi
@@ -359,7 +361,7 @@ def sheet_scales(cfg_char, data):
         else:
             hs = [frames[i]["bottom"] - frames[i]["top"] + 1 for i in g[1]]
             s = REF_HEIGHT_PX / float(np.median(hs))
-        scales[name] = s
+        scales[name] = s * cfg.get("fix", 1.0)
     return scales
 
 
@@ -560,7 +562,9 @@ def run(char, contact=None):
     blk = cfg.get("block")
     if blk:
         os.makedirs(os.path.join(out, "fx"), exist_ok=True)
-        im, anc = slice_block(src, blk, scales[blk["sheet"]], cfg.get("holes", False), cfg.get("shadows", False))
+        # blok, sayfanın elle ölçek düzeltmesinden etkilenmez (mermi boyu aynı kalsın)
+        blk_scale = scales[blk["sheet"]] / cfg["sheets"][blk["sheet"]].get("fix", 1.0)
+        im, anc = slice_block(src, blk, blk_scale, cfg.get("holes", False), cfg.get("shadows", False))
         fn = "fx/%s.png" % blk["name"]
         im.save(os.path.join(out, fn), optimize=True)
         result["fx"] = {blk["name"]: [{"file": fn, "anchor": [anc[0], anc[1]]}]}

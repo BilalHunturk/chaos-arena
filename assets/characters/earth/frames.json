@@ -40,18 +40,18 @@
    {"file": "dash_3.png", "anchor": [82, 89]}
   ],
   "rock": [
-   {"file": "rock_0.png", "anchor": [65, 117]},
-   {"file": "rock_1.png", "anchor": [65, 117]},
-   {"file": "rock_2.png", "anchor": [65, 117]},
-   {"file": "rock_3.png", "anchor": [65, 117]},
-   {"file": "rock_4.png", "anchor": [65, 117]},
-   {"file": "rock_5.png", "anchor": [65, 117]},
-   {"file": "rock_6.png", "anchor": [65, 117]},
-   {"file": "rock_7.png", "anchor": [65, 117]},
-   {"file": "rock_8.png", "anchor": [65, 117]},
-   {"file": "rock_9.png", "anchor": [65, 117]},
-   {"file": "rock_10.png", "anchor": [65, 117]},
-   {"file": "rock_11.png", "anchor": [65, 117]}
+   {"file": "rock_0.png", "anchor": [57, 103]},
+   {"file": "rock_1.png", "anchor": [57, 103]},
+   {"file": "rock_2.png", "anchor": [57, 103]},
+   {"file": "rock_3.png", "anchor": [57, 103]},
+   {"file": "rock_4.png", "anchor": [57, 103]},
+   {"file": "rock_5.png", "anchor": [57, 103]},
+   {"file": "rock_6.png", "anchor": [57, 103]},
+   {"file": "rock_7.png", "anchor": [57, 103]},
+   {"file": "rock_8.png", "anchor": [57, 103]},
+   {"file": "rock_9.png", "anchor": [57, 103]},
+   {"file": "rock_10.png", "anchor": [57, 103]},
+   {"file": "rock_11.png", "anchor": [57, 103]}
   ],
   "wall": [
    {"file": "wall_0.png", "anchor": [52, 105]},

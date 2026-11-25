@@ -7,7 +7,8 @@ const FLOOR_Y := 13 * 32
 const WALL_LEFT := 20 * 32
 const WALL_RIGHT := 21 * 32
 
-const S := Tuning.ATTACK_TIME_SCALE  ## saldırı süre çarpanı: testlerde literal süreler bununla çarpılır
+var S: float:  ## saldırı süre çarpanı: testlerde literal süreler bununla çarpılır
+	get: return Tuning.ATTACK_TIME_SCALE
 
 var w: World
 
@@ -63,10 +64,11 @@ func make_world_with_platform(row: int, col_from: int, col_to: int) -> World:
 	return w
 
 
-func press(attack := false, special := false, aim := Vector2.ZERO, move := Vector2.ZERO, dash := false) -> InputFrame:
+func press(attack := false, special := false, aim := Vector2.ZERO, move := Vector2.ZERO, dash := false, special2 := false) -> InputFrame:
 	var i := InputFrame.new()
 	i.attack = attack
 	i.special = special
+	i.special2 = special2
 	i.aim = aim
 	i.move = move
 	i.dash = dash

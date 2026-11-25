@@ -5,7 +5,11 @@ extends RefCounted
 const MOVE_THRESHOLD := 20.0  ## bu hızın üstü "run"
 const IDLE_PERIOD := 1.2  ## bekleme döngüsü süresi (sn)
 const DEFAULT_STRIDE := 90.0
-const _ANIM_NAMES := {&"lunge": "lunge", &"swing": "swing", &"hook": "hook", &"rock": "rock", &"wall": "wall"}
+const _ANIM_NAMES := {
+	&"lunge": "lunge", &"crescent": "combo3", &"echo": "lunge",
+	&"swing": "swing", &"hook": "hook", &"whirl": "swing", &"anchor": "hook",
+	&"rock": "rock", &"wall": "wall", &"fissure": "wall", &"orbit": "wall",
+}
 const _PHASE_SUFFIX := {Combat.PHASE_WINDUP: "windup", Combat.PHASE_ACTIVE: "active", Combat.PHASE_RECOVERY: "recovery"}
 
 
@@ -33,7 +37,7 @@ static func select(f: Fighter, time: float, alpha := 0.0, visual_x := NAN) -> Di
 		var dur := Combat.phase_duration(f, f.attack_kind, f.attack_phase)
 		var u := 1.0 if dur <= 0.0 else clampf((f.attack_t + alpha * TICK_DT) / dur, 0.0, 1.0)
 		return {"name": "%s_%s" % [anim, _PHASE_SUFFIX[f.attack_phase]], "u": u}
-	if f.dash_timer > 0.0 or f.pull_timer > 0.0 or f.lunge_timer > 0.0:
+	if f.dash_timer > 0.0 or f.pull_timer > 0.0 or f.lunge_timer > 0.0 or f.echo_timer > 0.0:
 		var du := 0.5
 		if f.dash_timer > 0.0:
 			du = clampf(1.0 - f.dash_timer / Tuning.DASH_TIME, 0.0, 1.0)

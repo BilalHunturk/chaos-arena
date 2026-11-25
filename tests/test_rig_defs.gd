@@ -130,9 +130,9 @@ static func _rest_box(rig: RigDef) -> Rect2:
 func test_blade_combo_tip_sweeps_hit_arc():
 	var rig := CharacterRigs.get_rig(&"blade")
 	var def := CharacterDefs.get_def(&"blade")
-	# İskelet yerel (ölçeksiz) uzayda; RigView CHAR_SCALE ile büyütür → sim değerleri ölçeğe bölünür.
-	var reach: float = (def.combo_range + rig.body_size.x * 0.5) / Tuning.CHAR_SCALE
-	var half_arc: float = def.combo_arc_deg * 0.5
+	# İskelet yerel (ölçeksiz) uzayda; Kılıççı artık çizimli olduğu için yedek iskelet eski 60 px / 120° menziliyle sınanır.
+	var reach: float = 60.0 + rig.body_size.x * 0.5 / Tuning.CHAR_SCALE
+	var half_arc: float = 60.0
 	var center := Vector2(0, -rig.body_size.y * 0.5 / Tuning.CHAR_SCALE)
 	var tip := _weapon_tip(rig)
 	assert_true(tip.length() > 20.0, "kılıç el kemiğinde: %s" % str(tip))

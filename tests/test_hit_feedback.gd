@@ -24,6 +24,7 @@ func test_hit_slows_run():
 	var e := put(3, 1, &"chain", 800)
 	w.apply_damage(e, 10, a, Vector2.RIGHT, &"combo", e.center())
 	var inp := {3: press(false, false, Vector2.ZERO, Vector2.RIGHT)}
+	run(Tuning.HITSTOP_LIGHT, inp)  # isabet donması
 	run(0.1, inp)
 	assert_near(e.vel.x, e.def.run_speed * Tuning.HIT_SLOW_MULT, 1.0)
 	run(0.3, inp)
@@ -65,3 +66,36 @@ func test_hit_event_has_pos_and_kind():
 	assert_true(not found.is_empty(), "isabet olayı geldi")
 	assert_eq(found.kind, &"rock")
 	assert_true(found.pos.distance_to(Vector2(600, FLOOR_Y - 22)) < 40.0, "pos mermi konumuna yakın")
+
+
+func test_kill_hitstop_tier_for_attacker():
+	make_world()
+	var a := put(1, 0, &"chain", 300)
+	var e := put(3, 1, &"chain", 400)
+	e.hp = 5
+	w.apply_damage(e, 10, a, Vector2.RIGHT, &"swing", e.center())
+	assert_true(not e.alive)
+	assert_near(a.hitstop, Tuning.HITSTOP_KILL, 0.0001, "öldüren yakın vuruş en uzun donma")
+	assert_true(Tuning.HITSTOP_KILL > Tuning.HITSTOP_HEAVY and Tuning.HITSTOP_HEAVY > Tuning.HITSTOP_LIGHT, "kademeler sıralı")
+	assert_true(Tuning.HITSTOP_KILL <= 10.0 / Tuning.TICK_RATE + 0.0001, "en çok 10 kare")
+
+
+func test_hit_event_has_dir():
+	make_world()
+	var a := put(1, 0, &"chain", 300)
+	var e := put(3, 1, &"chain", 400)
+	w.apply_damage(e, 10, a, Vector2.RIGHT, &"combo", e.center())
+	assert_eq(_last_hit().dir, Vector2.RIGHT)
+
+
+func test_stats_tally_damage_and_kills():
+	make_world()
+	var a := put(1, 0, &"chain", 300)
+	var e := put(3, 1, &"chain", 400)
+	e.hp = 15
+	w.apply_damage(e, 10, a, Vector2.RIGHT, &"combo", e.center())
+	w.apply_damage(e, 10, a, Vector2.RIGHT, &"combo", e.center())
+	w._tally()
+	assert_eq(w.stats_of(1).damage, 20)
+	assert_eq(w.stats_of(1).kills, 1)
+	assert_eq(w.stats_of(3).deaths, 1)

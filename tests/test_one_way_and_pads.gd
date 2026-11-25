@@ -50,7 +50,7 @@ func _settle(m: MapData, f: Fighter) -> void:
 func test_one_way_pass_from_below():
 	var m := _map()
 	var pos := Vector2(PX, FLOOR_TOP)
-	var vel := Vector2(0, -900)
+	var vel := Vector2(0, -sqrt(Tuning.GRAVITY * 210.0))  # tepe ≈105 px: platformu geçer, tavana değmez
 	var passed := false
 	for i in ticks(1.0):
 		vel.y = minf(vel.y + Tuning.GRAVITY * DT, Tuning.MAX_FALL)
@@ -144,7 +144,7 @@ func test_rock_passes_one_way():
 	var e := put(3, 1, &"chain", 700)
 	w.step({1: press(true, false, Vector2.RIGHT)})
 	run(1.0)
-	assert_eq(e.hp, 84, "mermi tek yönlü karodan geçti")
+	assert_eq(e.hp, 100 - CharacterDefs.get_def(&"earth").rock_damage, "mermi tek yönlü karodan geçti")
 	var no_walls: Array[Rect2] = []
 	assert_true(not Combat._line_blocked(w, Vector2(300, 400), Vector2(700, 400), no_walls), "görüş hattı açık")
 	# ped katı: mermiyi durdurur

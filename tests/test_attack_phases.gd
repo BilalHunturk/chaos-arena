@@ -27,7 +27,8 @@ func test_active_hits_once():
 		w.step({})
 		e.pos = Vector2(450, FLOOR_Y)  # geri tepmeyi sıfırla: menzilde kalsın
 		e.vel = Vector2.ZERO
-	assert_eq(e.hp, 90, "vuruş anı boyunca tek kez hasar")
+	var dmg: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	assert_eq(e.hp, 100 - dmg, "vuruş anı boyunca tek kez hasar")
 
 
 func test_rock_spawns_after_windup():
@@ -45,10 +46,10 @@ func test_lunge_starts_after_windup():
 	make_world()
 	var a := put(1, 0, &"blade", 300)
 	w.step({1: press(false, true, Vector2.RIGHT)})
-	run(0.05)
+	run(0.05 * S)
 	assert_true(not a.lunging, "hazırlıkta atılma yok")
 	assert_near(a.pos.x, 300.0, 0.01)
-	run(0.06)
+	run(0.02 * S)
 	assert_true(a.lunging, "hazırlık bitince atılma başladı")
 	run(0.03)
 	assert_true(a.pos.x > 300.0)
@@ -67,8 +68,9 @@ func test_dash_cancel_then_next_attack_works():
 	a.pos = Vector2(400, FLOOR_Y)
 	a.vel = Vector2.ZERO
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
-	assert_eq(e.hp, 90, "sonraki saldırı isabet etti")
+	run(0.15)
+	var dmg: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	assert_eq(e.hp, 100 - dmg, "sonraki saldırı isabet etti")
 
 
 func test_death_cancels_windup_no_projectile():
@@ -88,20 +90,22 @@ func test_buffered_combo_hit():
 	make_world()
 	put(1, 0, &"blade", 400)
 	var e := put(3, 1, &"chain", 450)
+	var d0: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	var d1: int = CharacterDefs.get_def(&"blade").combo_damage[1]
 	w.step({1: press(true, false, Vector2.RIGHT)})
 	run(0.12)
-	assert_eq(e.hp, 90)
+	assert_eq(e.hp, 100 - d0)
 	e.pos = Vector2(450, FLOOR_Y)
 	e.vel = Vector2.ZERO
 	run(0.03)
 	w.step({1: press(true, false, Vector2.RIGHT)})  # toparlanmada basıldı: tamponlanır
 	run(0.2)
-	assert_eq(e.hp, 80, "tamponlanan ikinci vuruş isabet etti")
+	assert_eq(e.hp, 100 - d0 - d1, "tamponlanan ikinci vuruş isabet etti")
 
 
 func test_no_run_movement_during_attack():
 	make_world()
-	var a := put(1, 0, &"chain", 400)
+	var a := put(1, 0, &"earth", 400)
 	w.step({1: press(true, false, Vector2.RIGHT, Vector2(1, 0))})
 	var x0 := a.pos.x
 	run(0.15, {1: press(false, false, Vector2.ZERO, Vector2(1, 0))})
@@ -169,15 +173,16 @@ func _start_times(seconds: float, inputs_at := {}) -> Array:
 	return times
 
 
-func test_buffer_chain_swing_fires_when_cooldown_ends():
+func test_buffer_chain_swing_chains_at_recovery_start():
+	# Zincirci savurması kombo: vuruş anında basılan saldırı tamponlanır, toparlanma başlar başlamaz 2. vuruş başlar.
 	make_world()
-	put(1, 0, &"chain", 400)
-	var swing_cd: float = CharacterDefs.get_def(&"chain").swing_cd
-	var inputs := {0: press(true, false, Vector2.RIGHT), ticks(0.25): press(true, false, Vector2.RIGHT)}
+	var a := put(1, 0, &"chain", 400)
+	var first_hit: float = (a.def.swing1_windup + a.def.swing1_active) * S
+	var inputs := {0: press(true, false, Vector2.RIGHT), ticks(first_hit - 0.05): press(true, false, Vector2.RIGHT)}
 	var t := _start_times(1.0, inputs)
-	assert_eq(t.size(), 2, "toparlanmada basılan savurma tamponlandı ve bir kez tetiklendi")
+	assert_eq(t.size(), 2, "vuruş anında basılan savurma tamponlandı ve bir kez tetiklendi")
 	if t.size() == 2:
-		assert_true(t[1] >= swing_cd - DT * 1.5 and t[1] <= swing_cd + DT * 2.5, "bekleme bitince tetiklendi: %.3f" % t[1])
+		assert_true(t[1] >= first_hit - DT * 1.5 and t[1] <= first_hit + DT * 2.5, "toparlanma başında zincirlendi: %.3f" % t[1])
 
 
 func test_buffer_rock_pressed_before_cooldown_end_fires_at_end():
@@ -225,14 +230,15 @@ func test_death_during_active_cancels_and_next_life_attacks():
 	var a := put(1, 0, &"blade", 400)
 	var foe := put(3, 1, &"chain", 900)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.07)
+	run(0.06 * S)
 	assert_eq(a.attack_phase, Combat.PHASE_ACTIVE)
 	_kill_and_respawn(a, foe)
 	foe.pos = Vector2(450, FLOOR_Y)
 	foe.vel = Vector2.ZERO
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.2)
-	assert_eq(foe.hp, 90, "sonraki hayat saldırabildi")
+	run(0.1 * S)
+	var dmg: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	assert_eq(foe.hp, 100 - dmg, "sonraki hayat saldırabildi")
 
 
 func test_death_during_recovery_cancels_and_next_life_attacks():
@@ -240,14 +246,15 @@ func test_death_during_recovery_cancels_and_next_life_attacks():
 	var a := put(1, 0, &"blade", 400)
 	var foe := put(3, 1, &"chain", 900)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.17)
+	run(0.12 * S)
 	assert_eq(a.attack_phase, Combat.PHASE_RECOVERY)
 	_kill_and_respawn(a, foe)
 	foe.pos = Vector2(450, FLOOR_Y)
 	foe.vel = Vector2.ZERO
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.1)
-	assert_eq(foe.hp, 90, "sonraki hayat saldırabildi")
+	run(0.1 * S)
+	var dmg: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	assert_eq(foe.hp, 100 - dmg, "sonraki hayat saldırabildi")
 
 
 func test_dash_during_active_does_not_cancel_attack():
@@ -262,7 +269,8 @@ func test_dash_during_active_does_not_cancel_attack():
 	e.pos = Vector2(a.pos.x + 40.0 * Tuning.CHAR_SCALE, FLOOR_Y)
 	e.vel = Vector2.ZERO
 	run(0.05)
-	assert_eq(e.hp, 90, "saldırı dash sırasında yine isabet etti")
+	var dmg: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	assert_eq(e.hp, 100 - dmg, "saldırı dash sırasında yine isabet etti")
 
 
 func test_dash_during_recovery_cancels_and_clears_hit_ids():
@@ -270,7 +278,7 @@ func test_dash_during_recovery_cancels_and_clears_hit_ids():
 	var a := put(1, 0, &"blade", 400)
 	var e := put(3, 1, &"chain", 450)
 	w.step({1: press(true, false, Vector2.RIGHT)})
-	run(0.17)
+	run(0.12 * S + Tuning.HITSTOP_LIGHT)  # isabet donması saldırı evresini o kadar uzatır
 	assert_eq(a.attack_phase, Combat.PHASE_RECOVERY)
 	assert_true(a.attack_hit_ids.size() > 0, "vuruş kaydı var")
 	w.step({1: press(false, false, Vector2.ZERO, Vector2(-1, 0), true)})

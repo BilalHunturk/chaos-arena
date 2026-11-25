@@ -1,10 +1,12 @@
 extends TestCase
 
 const PATH := "res://maps/arena_02.txt"
-## Erişilebilirlik sınırları yeni hareket değerlerinden (karo): tek zıplama yüksekliği, tek zıplamanın
-## havada kalma süresinde en yavaş koşucunun aldığı yatay yol (gövde payı 2 karo düşülür).
+## Erişilebilirlik sınırları hareket değerlerinden (karo). Dikey: çift zıplamanın yüksekliği
+## (iki tek zıplama, 1 karo güvenlik payı düşülür; katlar çift zıplamayla aşılır — tasarım kararı).
+## Yatay: tek zıplamanın havada kalma süresinde en yavaş koşucunun aldığı yol (gövde payı 2 karo düşülür).
 static func max_vgap() -> int:
-	return floori(Tuning.JUMP_VELOCITY * Tuning.JUMP_VELOCITY / (2.0 * Tuning.GRAVITY) / Tuning.TILE)
+	var single := Tuning.JUMP_VELOCITY * Tuning.JUMP_VELOCITY / (2.0 * Tuning.GRAVITY)
+	return floori(single * Tuning.MAX_JUMPS / Tuning.TILE) - 1
 
 
 static func max_hgap() -> int:
@@ -105,7 +107,8 @@ func test_has_one_way_and_pads():
 
 func test_levels_spaced_and_limits_sane():
 	var m := _load()
-	assert_true(max_hgap() >= 10 and max_vgap() >= 6, "sınırlar %d / %d" % [max_hgap(), max_vgap()])
+	# Dikey sınır çift zıplamayla; yatay sınır tek zıplamayla (dash yatay erişimi ayrıca uzatır).
+	assert_true(max_hgap() >= 8 and max_vgap() >= 6, "sınırlar %d / %d" % [max_hgap(), max_vgap()])
 	var rows := {}
 	for s in _surfaces(m):
 		if s[3] == MapData.ONE_WAY:

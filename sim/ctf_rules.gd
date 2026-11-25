@@ -1,6 +1,6 @@
 class_name CtfRules
 extends RefCounted
-## Bayrak kapma kuralları, maç süresi ve kazanan. World.step'in 5. adımı.
+## Bayrak kapma kuralları, maç süresi, CS tarzı devre arası taraf değişimi ve kazanan.
 ## Takımlar: 0 = mavi, 1 = kırmızı. winner: -1 sürüyor, 0/1 kazanan, 2 berabere.
 
 const DRAW := 2
@@ -8,6 +8,9 @@ const DRAW := 2
 var flags: Array[FlagState] = []
 var score: Array[int] = [0, 0]
 var time_left := Tuning.MATCH_TIME
+var half := 1  ## 1: ilk yarı, 2: ikinci yarı (taraflar değişti)
+var sides_swapped := false
+var halftime_enabled := false  ## asimetrik haritalarda süre yarısında taraflar değişir
 var overtime := false
 var winner := -1
 var _map: MapData
@@ -15,11 +18,34 @@ var _map: MapData
 
 func _init(map: MapData) -> void:
 	_map = map
+	halftime_enabled = map.asymmetric
 	for t in 2:
 		var f := FlagState.new()
 		f.team = t
-		f.pos = map.base_pos[t]
+		f.pos = base_of(t)
 		flags.append(f)
+
+
+## Takımın şu anki harita tarafı: 0 = sol taraf, 1 = sağ taraf.
+func side_of(team: int) -> int:
+	return (1 - team) if sides_swapped else team
+
+
+## Takımın şu anki üs konumu (devre arası sonrası taraflar yer değiştirir).
+func base_of(team: int) -> Vector2:
+	return _map.base_pos[side_of(team)]
+
+
+## Takımın şu anki doğma noktaları.
+func spawns_of(team: int) -> Array:
+	return _map.spawns[side_of(team)]
+
+
+## Takımın şu an savunduğu bölge adı (haritada @zones tanımlıysa).
+func zone_of(team: int) -> String:
+	if _map.zone_names.size() < 2:
+		return ""
+	return _map.zone_names[0] if side_of(team) == 0 else _map.zone_names[_map.zone_names.size() - 1]
 
 
 func step(world: World, dt: float) -> void:
@@ -37,8 +63,25 @@ func step(world: World, dt: float) -> void:
 			return
 
 	time_left -= dt
+	if halftime_enabled and not sides_swapped and not overtime and time_left <= Tuning.MATCH_TIME * 0.5:
+		trigger_halftime(world)
+		return
 	if time_left <= 0.0:
 		_time_up(world)
+
+
+## Devre arası: taraflar değişir, bayraklar yeni üslerine konur, dövüşçüler yeni tarafta doğar, skor korunur!
+func trigger_halftime(world: World) -> void:
+	if sides_swapped or winner != -1:
+		return
+	sides_swapped = true
+	half = 2
+	for id in world.fighters:
+		(world.fighters[id] as Fighter).carrying = -1
+	for flag in flags:
+		_return_home(world, flag, false)
+	world.on_halftime_swap()
+	world.events.append({"type": "halftime", "half": half, "swapped": true})
 
 
 ## Taşıyan ölünce bayrak ölüm konumunda düşer.
@@ -79,13 +122,14 @@ func _update_flags(world: World, dt: float) -> void:
 				_return_home(world, flag)
 
 
-func _return_home(world: World, flag: FlagState, announce := true) -> void:
+## source: bayrağı dokunarak geri getiren dövüşçü (-1: süre dolunca kendiliğinden döndü).
+func _return_home(world: World, flag: FlagState, announce := true, source := -1) -> void:
 	flag.state = FlagState.AT_BASE
-	flag.pos = _map.base_pos[flag.team]
+	flag.pos = base_of(flag.team)
 	flag.vel = Vector2.ZERO
 	flag.carrier_id = -1
 	if announce:
-		world.events.append({"type": "return", "team": flag.team})
+		world.events.append({"type": "return", "team": flag.team, "source": source})
 
 
 func _near(point: Vector2, f: Fighter) -> bool:
@@ -95,8 +139,8 @@ func _near(point: Vector2, f: Fighter) -> bool:
 
 
 func _touch(world: World, f: Fighter) -> void:
-	# sayı: taşıyan kendi üssüne girdi
-	if f.carrying != -1 and _near(_map.base_pos[f.team], f):
+	# sayı: taşıyan kendi güncel üssüne girdi
+	if f.carrying != -1 and _near(base_of(f.team), f):
 		var flag := flags[f.carrying]
 		f.carrying = -1
 		_return_home(world, flag, false)
@@ -116,7 +160,7 @@ func _touch(world: World, f: Fighter) -> void:
 				f.carrying = flag.team
 				world.events.append({"type": "pickup", "source": f.id, "team": flag.team})
 		elif flag.state == FlagState.DROPPED:
-			_return_home(world, flag)
+			_return_home(world, flag, true, f.id)
 
 
 func _time_up(world: World) -> void:

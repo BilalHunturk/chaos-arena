@@ -28,16 +28,16 @@
    {"file": "jump_7.png", "anchor": [45, 109]}
   ],
   "fall": [
-   {"file": "fall_0.png", "anchor": [44, 110]},
-   {"file": "fall_1.png", "anchor": [44, 110]},
-   {"file": "fall_2.png", "anchor": [44, 110]},
-   {"file": "fall_3.png", "anchor": [44, 110]}
+   {"file": "fall_0.png", "anchor": [46, 117]},
+   {"file": "fall_1.png", "anchor": [46, 117]},
+   {"file": "fall_2.png", "anchor": [46, 117]},
+   {"file": "fall_3.png", "anchor": [46, 117]}
   ],
   "dash": [
-   {"file": "dash_0.png", "anchor": [50, 48]},
-   {"file": "dash_1.png", "anchor": [50, 48]},
-   {"file": "dash_2.png", "anchor": [50, 48]},
-   {"file": "dash_3.png", "anchor": [50, 48]}
+   {"file": "dash_0.png", "anchor": [65, 63]},
+   {"file": "dash_1.png", "anchor": [65, 63]},
+   {"file": "dash_2.png", "anchor": [65, 63]},
+   {"file": "dash_3.png", "anchor": [65, 63]}
   ],
   "lunge": [
    {"file": "lunge_0.png", "anchor": [65, 100]},
@@ -68,32 +68,32 @@
    {"file": "combo1_11.png", "anchor": [46, 105]}
   ],
   "combo2": [
-   {"file": "combo2_0.png", "anchor": [45, 97]},
-   {"file": "combo2_1.png", "anchor": [45, 97]},
-   {"file": "combo2_2.png", "anchor": [45, 97]},
-   {"file": "combo2_3.png", "anchor": [45, 97]},
-   {"file": "combo2_4.png", "anchor": [45, 97]},
-   {"file": "combo2_5.png", "anchor": [45, 97]},
-   {"file": "combo2_6.png", "anchor": [45, 97]},
-   {"file": "combo2_7.png", "anchor": [45, 97]},
-   {"file": "combo2_8.png", "anchor": [45, 97]},
-   {"file": "combo2_9.png", "anchor": [45, 97]},
-   {"file": "combo2_10.png", "anchor": [45, 97]},
-   {"file": "combo2_11.png", "anchor": [45, 97]}
+   {"file": "combo2_0.png", "anchor": [51, 108]},
+   {"file": "combo2_1.png", "anchor": [51, 108]},
+   {"file": "combo2_2.png", "anchor": [51, 108]},
+   {"file": "combo2_3.png", "anchor": [51, 108]},
+   {"file": "combo2_4.png", "anchor": [51, 108]},
+   {"file": "combo2_5.png", "anchor": [51, 108]},
+   {"file": "combo2_6.png", "anchor": [51, 108]},
+   {"file": "combo2_7.png", "anchor": [51, 108]},
+   {"file": "combo2_8.png", "anchor": [51, 108]},
+   {"file": "combo2_9.png", "anchor": [51, 108]},
+   {"file": "combo2_10.png", "anchor": [51, 108]},
+   {"file": "combo2_11.png", "anchor": [51, 108]}
   ],
   "combo3": [
-   {"file": "combo3_0.png", "anchor": [43, 87]},
-   {"file": "combo3_1.png", "anchor": [43, 87]},
-   {"file": "combo3_2.png", "anchor": [43, 87]},
-   {"file": "combo3_3.png", "anchor": [43, 87]},
-   {"file": "combo3_4.png", "anchor": [43, 87]},
-   {"file": "combo3_5.png", "anchor": [43, 87]},
-   {"file": "combo3_6.png", "anchor": [43, 87]},
-   {"file": "combo3_7.png", "anchor": [43, 87]},
-   {"file": "combo3_8.png", "anchor": [43, 87]},
-   {"file": "combo3_9.png", "anchor": [43, 87]},
-   {"file": "combo3_10.png", "anchor": [43, 87]},
-   {"file": "combo3_11.png", "anchor": [43, 87]}
+   {"file": "combo3_0.png", "anchor": [59, 119]},
+   {"file": "combo3_1.png", "anchor": [59, 119]},
+   {"file": "combo3_2.png", "anchor": [59, 119]},
+   {"file": "combo3_3.png", "anchor": [59, 119]},
+   {"file": "combo3_4.png", "anchor": [59, 119]},
+   {"file": "combo3_5.png", "anchor": [59, 119]},
+   {"file": "combo3_6.png", "anchor": [59, 119]},
+   {"file": "combo3_7.png", "anchor": [59, 119]},
+   {"file": "combo3_8.png", "anchor": [59, 119]},
+   {"file": "combo3_9.png", "anchor": [59, 119]},
+   {"file": "combo3_10.png", "anchor": [59, 119]},
+   {"file": "combo3_11.png", "anchor": [59, 119]}
   ]
  },
  "fx": {

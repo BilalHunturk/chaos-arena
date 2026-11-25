@@ -76,7 +76,7 @@ Oyunun ruhu: herkes havada, sürekli dash atıyor, kaçıyor, kovalıyor. Yerde 
 - Kazanma: **3 bayrak** getiren takım kazanır; ya da **5 dakika** sonunda önde olan. Berabereyse 1 dakika uzatma, ilk sayıyı alan kazanır.
 - Her takımın üssü haritanın bir ucunda. Rakibin bayrağını kendi üssüne getirince sayı.
 - Sayı yapabilmek için kendi bayrağının üste olması gerekmez (kilitlenmeyi önler, tempoyu yüksek tutar).
-- Bayrak taşıyan ölürse bayrak yere düşer. Rakip takım dokunursa taşımaya devam eder; sahibi takım dokunursa veya 8 saniye kimse almazsa üsse döner.
+- Bayrak taşıyan ölürse bayrak yere düşer. Rakip takım dokunursa taşımaya devam eder; sahibi takım dokunursa veya 20 saniye kimse almazsa üsse döner (düşen bayrağın çevresinde kapışma çıksın diye uzun; Teeworlds 30, TF2 60 sn). Düşen bayrağın üstünde ve skor yanındaki simgede geri sayım halkası görünür.
 - Bayrak taşıyan: hareketi %10 yavaş, dash bekleme süresi 1,5 kat. (Kaçabilir ama kovalanabilir.)
 - Yeniden doğma: 3 saniye, kendi üssünde, doğunca 1 saniye hasar almaz.
 - Takım içinde aynı karakter iki kez seçilemez (3'e 3'te her takımda her karakterden bir tane olur — denge kolaylaşır). İki takım aynı karakterleri seçebilir.
@@ -85,9 +85,12 @@ Oyunun ruhu: herkes havada, sürekli dash atıyor, kaçıyor, kovalıyor. Yerde 
 - Sunucuyu çalıştıran bilgisayar da istemci olarak oyuna katılabilir (sunucu ayrı bir süreç olarak arka planda çalışır).
 
 ### 5.2 Hareket [Önerim, sayılar Geliştiriciye]
-- Koşma, zıplama, **çift zıplama**.
+- Koşma, zıplama, **çift zıplama**. Platform katları arası tek zıplamadan yüksek: üst katlara çift zıplamayla çıkılır.
 - **Dash:** basılı yöne (8 yön) kısa ve çok hızlı atılma. Havada da kullanılır. Atılma sırasında kısa bir an (~0,15 sn) hasar almaz — mermiden kaçmanın yolu bu.
-- 1 dash hakkı, ~1,5 sn'de dolar. Yere değince de yenilenir.
+- 1 dash hakkı; ~2,5 sn'de dolar (hak sayısı ayarlanabilir, birden çoksa sırayla dolar). Dash ~0,4 sn sürer; sırasında basılan zıplama dash bitince çıkar. Havada dash attıktan sonra yere değince hak yenilenir.
+- **Coyote payı:** kenardan yürüyerek düşen ~0,1 sn (6 kare) boyunca hâlâ yer zıplaması yapabilir; sonra yalnızca hava zıplaması kalır. Tek yönlü platformdan bilerek inende pay yok.
+- **Yerel deneme tuşları:** F6 kuklaları yürütür (gidip gelme, zıplama, ara sıra dash; yapay zekâ değil), M sesi kapatır/açar.
+- **Ayar paneli (geliştirme, F5):** oyun sırasında sağ üstte sürüklenebilir panelden genel ve karakter sayıları canlı değiştirilir; değişiklikler kaydedilir, "Kopyala" ile koda işlenmek üzere alınır.
 - Haritadan düşmek yok (yanlar ve alt kapalı) — kaos savaşta olsun, uçuruma düşmekte değil. [Geliştiriciye] Ölümcül alan sonradan eklenebilir.
 
 ### 5.3 Karakterler [Karar: arketipler — Önerim: yetenek ayrıntıları]
@@ -98,12 +101,16 @@ Hepsi özgün karakterler; tarzları esinlenme, ad ve görünüş özgün.
 | Mesafe | Orta / yakın | Uzak | Yakın |
 | Can | Orta (100) | Düşük (85) | Orta (100) |
 | Hız | Orta | Orta | En hızlı |
-| Temel saldırı | Zincir savurma: yay şeklinde, orta menzil | Kaya fırlatma: düz giden mermi | Hızlı 3'lü kombo, yüksek hasar |
-| Özel yetenek | **Kanca:** zinciri fırlatır; rakibe takılırsa onu kendine çeker, duvara/platforma takılırsa kendini oraya çeker | **Toprak duvarı:** önüne 4 sn duran, mermi ve oyuncuyu engelleyen bir duvar çıkarır | **Atılma vuruşu:** ileri doğru saplanan güçlü vuruş; isabet ederse dash hemen dolar |
+| Temel saldırı | 3'lü zincir kombosu: tepeden, alttan, dönen bitirici; orta menzil | Kaya fırlatma: düz giden mermi | Hızlı 3'lü kombo, yüksek hasar |
+| Özel yetenek | **Kanca:** zinciri fırlatır; rakibe takılırsa onu kendine çeker, duvara/platforma takılırsa kendini oraya çeker | **Toprak duvarı:** önüne 4 sn duran, mermi ve oyuncuyu engelleyen bir duvar çıkarır | **Atılma vuruşu:** ileri doğru saplanan güçlü vuruş; içinden geçtiği her rakibe vurur ve kanatır (5 sn boyunca her saniye canın %3'ü, toplam %15); isabet ederse dash hakları dolar |
 | Rolü | Kaçanı yakalar | Bölgeyi kontrol eder, bayrağı korur | Öldürücü ama yaklaşmak zorunda |
 
 - Kılıç ustası Osmanlı esintili görünüme sahip olabilir.
 - [Geliştiriciye] Hasar, bekleme süreleri, menziller: oynayarak dengelenecek; tüm sayılar tek bir ayar dosyasında toplanacak.
+- **Ortak vuruş hissi (Hades esintili):** isabette vuran ve vurulan bir anlığına donar (dash donmayı kırar); kombo bitiricileri rakibi geri iter; ağır vuruşlar (bitirici, atılma) rakibin hazırlıktaki saldırısını keser — bekleme süresi geri verilmez.
+- **Donma kademeleri:** hafif vuruş ~3 kare, ağır vuruş (bitirici, atılma) ~5 kare, öldüren yakın vuruşta saldıran ~9 kare (en çok 10). Vurulan donarken yerde yatay, havada dikey titrer; titreme giderek azalır.
+- **Kılıç isabeti:** Kılıççının kombo yayı rakibin gövdesinin herhangi bir yerine değerse vurur (yalnızca merkezine değil); kısa menzilde zıplayan ya da farklı yükseklikteki rakip böylece ıskalanmaz. Zincirci savurması merkez kuralıyla kalır.
+- **Kılıççı dash yenilemesi:** atılma isabetiyle dash dolması, bir dash bekleme süresi içinde en fazla bir kez olur (sonsuz atılma-dash zincirini önler).
 
 ### 5.4 Kontroller
 **Telefon** [Önerim]
@@ -148,6 +155,11 @@ Hepsi özgün karakterler; tarzları esinlenme, ad ve görünüş özgün.
 ## 8. Görsel ve ses [Önerim]
 - v1: basit şekiller ve takım renkleri (mavi/kırmızı), her karakter farklı siluet. Vuruş, dash ve ölüm için basit efekt ve ekran sarsıntısı — kaos hissi için bunlar önemli.
 - Sesler: birkaç basit efekt sesi. Müzik yok.
+  - İlk ses seti `tools/gen_sfx.py` ile sentezlenir (`assets/sfx/`, her ses 3 çeşit, rastgele çeşit ve ±%3 perde). Vuruş sesi 3 kademeli (hafif, ağır, öldüren); kombonun her vuruşunda perde ×1,06 incelir; dash sesi ≤150 ms. Dövüş sesleri konumlu, bayrak olayları herkese tam ses. M tuşu sesi kapatır.
+- Ekran sarsıntısı yalnızca yerel oyuncunun vurduğu ya da yediği vuruşlarda: biriken ve sönen "travma" değeri (0,1–0,2 sn) ve vuruş yönünde kısa bir itki. Başkalarının kavgası ekranı sarsmaz.
+- Bayrak göstergeleri: skorun iki yanında bayrak durum simgeleri (üste / taşınıyor / düştü + geri sayım), ekran dışındaki bayraklara kenar okları (bayrak taşırken kendi üssüne de), "bayrak alındı / düştü / geri getirildi / sayı" yazıları, taşıyıcının etrafında taşıdığı bayrağın renginde nabız gibi atan parıltı.
+- Maç sonu ekranı: kazanan, skor, oyuncu tablosu (öldürme, ölüm, hasar, sayı) ve herkese bir şaka ödülü ("Bayrak Hırsızı", "Kasap", "Yıkım Makinesi", "Bekçi", "Kamikaze", "Hiç Vuramadı", "Takım Oyuncusu"). İstatistikleri simülasyon tutar (ileride sunucu aynısını kullanır).
+- **Katman ayrımı:** simülasyonda (sim/) yalnızca oyunun sonucunu etkileyenler var — donma, coyote payı, girdi tamponları, istatistikler. Sarsıntı, titreme, parlama, ses ve yazılar görüntü katmanında (game/); ağ koduna geçince sunucu bunları bilmek zorunda kalmaz.
 
 ## 9. Geliştiriciye bırakılanlar
 - Tüm oyun sayılarının ilk değerleri ve dengelenmesi.

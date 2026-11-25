@@ -40,18 +40,18 @@
    {"file": "dash_3.png", "anchor": [57, 78]}
   ],
   "hook": [
-   {"file": "hook_0.png", "anchor": [38, 105]},
-   {"file": "hook_1.png", "anchor": [38, 105]},
-   {"file": "hook_2.png", "anchor": [38, 105]},
-   {"file": "hook_3.png", "anchor": [38, 105]},
-   {"file": "hook_4.png", "anchor": [38, 105]},
-   {"file": "hook_5.png", "anchor": [38, 105]},
-   {"file": "hook_6.png", "anchor": [38, 105]},
-   {"file": "hook_7.png", "anchor": [38, 105]},
-   {"file": "hook_8.png", "anchor": [38, 105]},
-   {"file": "hook_9.png", "anchor": [38, 105]},
-   {"file": "hook_10.png", "anchor": [38, 105]},
-   {"file": "hook_11.png", "anchor": [38, 105]}
+   {"file": "hook_0.png", "anchor": [33, 92]},
+   {"file": "hook_1.png", "anchor": [33, 92]},
+   {"file": "hook_2.png", "anchor": [33, 92]},
+   {"file": "hook_3.png", "anchor": [33, 92]},
+   {"file": "hook_4.png", "anchor": [33, 92]},
+   {"file": "hook_5.png", "anchor": [33, 92]},
+   {"file": "hook_6.png", "anchor": [33, 92]},
+   {"file": "hook_7.png", "anchor": [33, 92]},
+   {"file": "hook_8.png", "anchor": [33, 92]},
+   {"file": "hook_9.png", "anchor": [33, 92]},
+   {"file": "hook_10.png", "anchor": [33, 92]},
+   {"file": "hook_11.png", "anchor": [33, 92]}
   ],
   "swing": [
    {"file": "swing_0.png", "anchor": [42, 99], "hand": [24.1, 52.1]},

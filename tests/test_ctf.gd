@@ -138,9 +138,12 @@ func test_owner_touch_returns():
 	assert_eq(w.ctf.flags[1].state, FlagState.AT_BASE)
 	assert_vec_near(w.ctf.flags[1].pos, red_base)
 	assert_true(_has_event("return"))
+	assert_eq(w.stats_of(red.id).returns, 1, "dokunarak geri getirme istatistiğe yazıldı")
+	assert_eq(w.stats_of(blue.id).pickups, 1)
 
 
-func test_auto_return_after_8s():
+func test_auto_return_after_return_time():
+	assert_true(Tuning.FLAG_RETURN_TIME >= 15.0, "bayrak çevresinde kapışma olsun diye uzun")
 	_setup()
 	_place(blue, red_base)
 	w.step({})

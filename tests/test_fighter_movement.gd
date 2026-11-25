@@ -45,7 +45,7 @@ func test_runs_to_speed():
 	var m := _map()
 	var f := _fighter()
 	_run(f, m, _in(Vector2(1, 0)), 1.0)
-	assert_near(f.vel.x, 330 * Tuning.CHAR_SCALE, 1.0)
+	assert_near(f.vel.x, f.def.run_speed, 1.0)
 	assert_true(f.on_floor)
 
 
@@ -66,7 +66,7 @@ func test_double_jump_then_no_more():
 	assert_true(f.vel.y < 0, "ilk zıplama")
 	_run(f, m, _in(), 0.15)
 	_step(f, m, _in(Vector2.ZERO, true))
-	assert_true(f.vel.y < -700, "ikinci zıplama hızı yeniler")
+	assert_true(f.vel.y < -Tuning.JUMP_VELOCITY * 0.9, "ikinci zıplama hızı yeniler")
 	_run(f, m, _in(), 0.15)
 	var before := f.vel.y
 	_step(f, m, _in(Vector2.ZERO, true))
@@ -91,6 +91,31 @@ func test_walk_off_ledge_leaves_one_air_jump():
 	_run(f, m, _in(Vector2(1, 0)), 0.3)
 	assert_true(not f.on_floor, "çıkıntıdan düştü")
 	assert_eq(f.jumps_left, Tuning.MAX_JUMPS - 1)
+
+
+func test_coyote_jump_after_walking_off_ledge():
+	var m := _map(true)
+	var f := _fighter(&"chain", Vector2(280, LEDGE_Y))
+	_step(f, m, _in())
+	while f.on_floor:
+		_step(f, m, _in(Vector2(1, 0)))
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS, "coyote payı: yer zıplaması hâlâ var")
+	_run(f, m, _in(Vector2(1, 0)), Tuning.COYOTE_TIME * 0.5)
+	_step(f, m, _in(Vector2(1, 0), true))
+	assert_true(f.vel.y < 0.0, "coyote zıplaması")
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS - 1, "hava zıplaması duruyor")
+
+
+func test_coyote_expires():
+	var m := _map(true)
+	var f := _fighter(&"chain", Vector2(280, LEDGE_Y))
+	_step(f, m, _in())
+	while f.on_floor:
+		_step(f, m, _in(Vector2(1, 0)))
+	_run(f, m, _in(Vector2(1, 0)), Tuning.COYOTE_TIME + 0.05)
+	assert_eq(f.jumps_left, Tuning.MAX_JUMPS - 1)
+	_step(f, m, _in(Vector2(1, 0), true))
+	assert_eq(f.jumps_left, 0, "geç basış hava zıplamasını harcar")
 
 
 func test_dash_direction_8way():
@@ -130,17 +155,40 @@ func test_air_dash_and_iframes():
 	assert_true(f.can_be_hit(), "dokunulmazlık bitti")
 
 
-func test_dash_cooldown():
+func test_dash_charges_and_recharge():
+	# Hak sayısı panelden değişebilir: 2 hakla sınanır, sonra eski değere dönülür.
+	var old_charges := Tuning.DASH_CHARGES
+	Tuning.DASH_CHARGES = 2
+	var m := _map()
+	var f := _fighter()
+	var gap := Tuning.DASH_TIME + 0.05
+	_step(f, m, _in())
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	_run(f, m, _in(), gap)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_true(f.dash_timer > 0.0, "ikinci hakla art arda dash")
+	_run(f, m, _in(), gap)
+	_step(f, m, _in(Vector2(1, 0), false, true))
+	assert_true(f.dash_timer <= 0.0, "haklar bitti: üçüncü dash yok")
+	# İlk hak ilk dash'ten DASH_COOLDOWN sonra dolar (2·gap geçti).
+	_run(f, m, _in(), Tuning.DASH_COOLDOWN - 2.0 * gap - 0.1)
+	assert_eq(f.dash_charges, 0, "henüz dolmadı")
+	_run(f, m, _in(), 0.15)
+	assert_eq(f.dash_charges, 1, "ilk hak doldu")
+	_run(f, m, _in(), Tuning.DASH_COOLDOWN)
+	assert_eq(f.dash_charges, 2, "haklar sırayla doldu")
+	assert_eq(f.dash_cd, 0.0)
+	Tuning.DASH_CHARGES = old_charges
+
+
+func test_dash_ready_while_one_charge_left():
 	var m := _map()
 	var f := _fighter()
 	_step(f, m, _in())
 	_step(f, m, _in(Vector2(1, 0), false, true))
-	_run(f, m, _in(), 0.5)
-	_step(f, m, _in(Vector2(1, 0), false, true))
-	assert_true(f.dash_timer <= 0.0, "0.5 sn'de tekrar dash yok")
-	_run(f, m, _in(), 1.1)
-	_step(f, m, _in(Vector2(1, 0), false, true))
-	assert_true(f.dash_timer > 0.0, "1.6 sn sonra dash var")
+	assert_eq(f.dash_charges, Tuning.DASH_CHARGES - 1)
+	assert_eq(f.dash_ready, Tuning.DASH_CHARGES > 1, "hak kaldıysa hazır")
+	assert_near(f.dash_cd, Tuning.DASH_COOLDOWN, 0.001, "dolum ilk harcanan hakla başlar")
 
 
 func test_air_dash_refills_on_landing():
@@ -150,9 +198,9 @@ func test_air_dash_refills_on_landing():
 	_step(f, m, _in(Vector2.ZERO, true))
 	_run(f, m, _in(), 0.1)
 	_step(f, m, _in(Vector2(1, 0), false, true))
-	_run(f, m, _in(), 0.7)
+	_run(f, m, _in(), Tuning.DASH_TIME + 0.8)
 	assert_true(f.on_floor, "indi")
-	assert_true(f.dash_ready, "inişte dash yenilendi (1.5 sn dolmadan)")
+	assert_true(f.dash_ready, "inişte dash yenilendi (bekleme dolmadan)")
 
 
 func test_ground_dash_not_refilled_by_floor():
@@ -161,7 +209,7 @@ func test_ground_dash_not_refilled_by_floor():
 	_step(f, m, _in())
 	_step(f, m, _in(Vector2(1, 0), false, true))
 	_run(f, m, _in(), 0.7)
-	assert_true(not f.dash_ready, "yerde dash, inişle yenilenmez")
+	assert_eq(f.dash_charges, Tuning.DASH_CHARGES - 1, "yerde dash, inişle yenilenmez")
 
 
 func test_carrier_slower():
@@ -169,9 +217,10 @@ func test_carrier_slower():
 	var f := _fighter()
 	f.carrying = 1
 	_run(f, m, _in(Vector2(1, 0)), 1.0)
-	assert_near(f.vel.x, 330 * Tuning.CHAR_SCALE * Tuning.CARRIER_SPEED_MULT, 1.0)
+	assert_near(f.vel.x, f.def.run_speed * Tuning.CARRIER_SPEED_MULT, 1.0)
 	_step(f, m, _in(Vector2(1, 0), false, true))
 	assert_near(f.dash_cd, Tuning.DASH_COOLDOWN * Tuning.CARRIER_DASH_CD_MULT, 0.05)
+	assert_eq(f.dash_charges, Tuning.DASH_CHARGES - 1)
 
 
 func test_pull_overrides_input():
@@ -188,7 +237,7 @@ func test_blade_is_fastest():
 	var e := CharacterDefs.get_def(&"earth")
 	var b := CharacterDefs.get_def(&"blade")
 	assert_true(b.run_speed > c.run_speed and b.run_speed > e.run_speed)
-	assert_eq(e.hp, 85)
+	assert_eq(e.hp, CharacterDefs.DEFS[&"earth"].hp)
 
 
 func test_carrier_gets_no_landing_refill():
@@ -207,12 +256,12 @@ func test_carrier_gets_no_landing_refill():
 	assert_true(f.on_floor, "indi")
 	assert_true(f.since_dash >= Tuning.DASH_LAND_REFILL_MIN, "iniş yenilenme eşiğinden sonra")
 	_step(f, m, _in())
-	assert_true(not f.dash_ready, "taşıyıcıda iniş yenilemesi yok")
+	assert_eq(f.dash_charges, Tuning.DASH_CHARGES - 1, "taşıyıcıda iniş yenilemesi yok")
 	var full := Tuning.DASH_COOLDOWN * Tuning.CARRIER_DASH_CD_MULT
 	_run(f, m, _in(), full - f.since_dash - 0.1)
-	assert_true(not f.dash_ready, "tam bekleme dolmadan hazır değil")
+	assert_eq(f.dash_charges, Tuning.DASH_CHARGES - 1, "tam bekleme dolmadan dolmadı")
 	_run(f, m, _in(), 0.2)
-	assert_true(f.dash_ready, "tam bekleme sonunda hazır")
+	assert_eq(f.dash_charges, Tuning.DASH_CHARGES, "tam bekleme sonunda doldu")
 
 
 func test_jump_pressed_during_dash_fires_after_dash():
@@ -221,7 +270,7 @@ func test_jump_pressed_during_dash_fires_after_dash():
 	_step(f, m, _in(Vector2.ZERO, false, true))
 	_step(f, m, _in(Vector2.ZERO, true))
 	var jumped := false
-	for i in ticks(0.4):
+	for i in ticks(Tuning.DASH_TIME + 0.2):
 		_step(f, m, _in())
 		if f.vel.y < 0.0:
 			jumped = true

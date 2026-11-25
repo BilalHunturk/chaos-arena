@@ -21,8 +21,8 @@ func test_combo_root_motion_distance_on_open_ground():
 	w.step({1: _atk()})
 	run((0.04 + 0.06 + 0.02) * S)  # vuruş 1 evresi bitti, toparlanmada
 	assert_eq(a.attack_phase, Combat.PHASE_RECOVERY)
-	assert_near(a.pos.x - x0, _root(a, "combo1_root"), 0.01, "kombo 1: ~10 px × ölçek")
-	assert_near(_root(a, "combo1_root"), 10.0 * Tuning.CHAR_SCALE, 0.01)
+	assert_near(a.pos.x - x0, _root(a, "combo1_root"), 0.01, "kombo 1: öne adım")
+	assert_near(_root(a, "combo1_root"), 14.0 * Tuning.CHAR_SCALE, 0.01)
 	assert_true(_root(a, "combo3_root") > _root(a, "combo1_root"), "bitirici daha çok kayar")
 
 
@@ -33,13 +33,13 @@ func test_finisher_moves_more_swing_does_not():
 	a.combo_timer = 0.5
 	var x0 := a.pos.x
 	w.step({1: _atk()})
-	run((0.08 + 0.07 + 0.02) * S)
-	assert_near(a.pos.x - x0, 20.0 * Tuning.CHAR_SCALE, 0.01, "bitirici ~20 px × ölçek")
+	run((0.075 + 0.08 + 0.02) * S)
+	assert_near(a.pos.x - x0, _root(a, "combo3_root"), 0.01, "bitirici öne kayar")
 	var c := put(2, 0, &"chain", 800)
 	x0 = c.pos.x
 	w.step({2: _atk()})
-	run((0.08 + 0.08 + 0.02) * S)
-	assert_near(c.pos.x - x0, 0.0, 0.01, "savurma: kayma yok (yalnızca Kılıççı)")
+	run((0.06 + 0.085 + 0.02) * S)
+	assert_near(c.pos.x - x0, _root(c, "swing1_root"), 0.01, "zincir 1. vuruşu da hafif öne adım atar")
 
 
 func test_rock_and_wall_do_not_step():
@@ -64,7 +64,7 @@ func test_root_motion_follows_aim_direction_left():
 	var x0 := a.pos.x
 	w.step({1: press(true, false, Vector2.LEFT)})
 	run((0.04 + 0.06 + 0.02) * S)
-	assert_near(x0 - a.pos.x, 10.0 * Tuning.CHAR_SCALE, 0.01, "sola nişan: sola kayar")
+	assert_near(x0 - a.pos.x, _root(a, "combo1_root"), 0.01, "sola nişan: sola kayar")
 
 
 func test_root_motion_stops_at_wall():

@@ -9,7 +9,7 @@ func _atk() -> InputFrame:
 func test_per_hit_durations():
 	make_world()
 	var a := put(1, 0, &"blade", 400)
-	var want := [[0.04, 0.06, 0.07], [0.05, 0.06, 0.08], [0.08, 0.07, 0.16]]
+	var want := [[0.035, 0.07, 0.065], [0.045, 0.07, 0.075], [0.075, 0.08, 0.14]]
 	for i in 3:
 		a.attack_step = i
 		a.attack_kind = &"combo"
@@ -98,10 +98,13 @@ func test_reach_inside_hit_outside_miss():
 	make_world()
 	var a := put(1, 0, &"blade", 300)
 	var reach: float = a.def.combo_range + a.size().x * 0.5  # merkezden uca; kılıç izinin görünür ucu da bu
-	var inside := put(3, 1, &"chain", 300 + reach - 3.0)
-	# vuruş evresinde öne kayma (combo1_root) menzili o kadar öteler: dışarıdaki hedef kaymadan da 3 px uzakta
-	var outside := put(4, 1, &"chain", 300 + a.def.combo1_root + reach + 3.0)
+	# Kılıç gövdeye değince vurur: içerideki hedefin gövde kenarı uçtan 3 px içeride (merkezi uçtan öte)
+	var half_w: float = CharacterDefs.get_def(&"chain").body_size.x * 0.5
+	var inside := put(3, 1, &"chain", 300 + reach + half_w - 3.0)
+	# vuruş evresinde öne kayma (combo1_root) menzili o kadar öteler: dışarıdaki hedefin gövde kenarı kaymadan da 3 px uzakta
+	var outside := put(4, 1, &"chain", 300 + a.def.combo1_root + reach + half_w + 3.0)
 	w.step({1: _atk()})
 	run(0.12 * S)
-	assert_eq(inside.hp, 90, "menzil içi vurulur")
+	var dmg: int = CharacterDefs.get_def(&"blade").combo_damage[0]
+	assert_eq(inside.hp, 100 - dmg, "menzil içi vurulur")
 	assert_eq(outside.hp, 100, "menzil dışı vurulmaz")
