@@ -1,0 +1,219 @@
+class_name LobbyUi
+extends CanvasLayer
+## Oynanabilir Antrenman Lobisi üst şeridi ve Çok Oyunculu Maç Sonu rövanş çubuğu.
+## Oyuncular lobi açıkken arenada serbestçe koşup dövüşebilir!
+
+signal team_picked(team: int)
+signal map_picked(map_idx: int)
+signal loadout_requested()
+signal start_requested()
+signal rematch_requested()
+signal shuffle_rematch_requested()
+signal return_lobby_requested()
+signal leave_requested()
+
+const MAP_LABELS := ["Kaos Vadisi (CS x LoL)", "Hisar ve Çarşı", "Surlar (Simetrik)"]
+const CHAR_SHORT := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı"}
+
+var _lobby_panel := PanelContainer.new()
+var _post_panel := PanelContainer.new()
+var _code_label := Label.new()
+var _blue_list := Label.new()
+var _red_list := Label.new()
+var _map_opt := OptionButton.new()
+var _start_btn := Button.new()
+var _host_controls := HBoxContainer.new()
+var _post_host_box := HBoxContainer.new()
+var _post_wait_lbl := Label.new()
+
+
+func _ready() -> void:
+	layer = 15
+	_build_lobby()
+	_build_post()
+	hide_all()
+
+
+func hide_all() -> void:
+	_lobby_panel.visible = false
+	_post_panel.visible = false
+
+
+func sync(room: NetRoom, local_id: int, is_networked: bool) -> void:
+	if not is_networked:
+		hide_all()
+		return
+	var is_host := (room.host_id == local_id)
+	_lobby_panel.visible = (room.state == NetRoom.STATE_LOBBY)
+	_post_panel.visible = (room.state == NetRoom.STATE_POST)
+
+	_code_label.text = "ODA KODU: %s" % room.code
+	var b_lines: PackedStringArray = []
+	var r_lines: PackedStringArray = []
+	var ids := room.players.keys()
+	ids.sort()
+	for id in ids:
+		var p: Dictionary = room.players[id]
+		var wins: int = int(room.session_wins.get(id, 0))
+		var tag := "%s (%s)%s%s" % [
+			p.name, CHAR_SHORT.get(p.char_id, String(p.char_id)),
+			" ★" if id == room.host_id else "",
+			" [%dG]" % wins if wins > 0 else "",
+		]
+		if int(p.team) == 0:
+			b_lines.append(tag)
+		else:
+			r_lines.append(tag)
+	_blue_list.text = "MAVİ (%d/3):\n%s" % [b_lines.size(), "\n".join(b_lines) if not b_lines.is_empty() else "—"]
+	_red_list.text = "KIRMIZI (%d/3):\n%s" % [r_lines.size(), "\n".join(r_lines) if not r_lines.is_empty() else "—"]
+
+	if _map_opt.selected != room.map_index and room.map_index >= 0 and room.map_index < _map_opt.item_count:
+		_map_opt.select(room.map_index)
+	_host_controls.visible = is_host
+	_post_host_box.visible = is_host
+	_post_wait_lbl.visible = not is_host
+
+
+func _build_lobby() -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.08, 0.12, 0.88)
+	style.border_color = Palette.TEAM_ACCENT[0]
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(10)
+	_lobby_panel.add_theme_stylebox_override("panel", style)
+	_lobby_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_lobby_panel.offset_left = -360
+	_lobby_panel.offset_right = -12
+	_lobby_panel.offset_top = 12
+	_lobby_panel.offset_bottom = 260
+	add_child(_lobby_panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	_lobby_panel.add_child(v)
+
+	var head := HBoxContainer.new()
+	_code_label.text = "ODA KODU: ----"
+	_code_label.add_theme_font_size_override("font_size", 18)
+	_code_label.add_theme_color_override("font_color", Color("#fde047"))
+	_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_code_label)
+	var copy_btn := Button.new()
+	copy_btn.text = "Kopyala"
+	copy_btn.focus_mode = Control.FOCUS_NONE
+	copy_btn.pressed.connect(func(): DisplayServer.clipboard_set(_code_label.text.replace("ODA KODU: ", "")))
+	head.add_child(copy_btn)
+	v.add_child(head)
+
+	var tip := Label.new()
+	tip.text = "Antrenman Lobisi: Beklerken koşup dövüşebilirsin!"
+	tip.add_theme_font_size_override("font_size", 11)
+	tip.add_theme_color_override("font_color", Palette.HUD_TEXT_DIM)
+	v.add_child(tip)
+
+	var teams := HBoxContainer.new()
+	teams.add_theme_constant_override("separation", 10)
+	_blue_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_blue_list.add_theme_color_override("font_color", Color("#93c5fd"))
+	_blue_list.add_theme_font_size_override("font_size", 12)
+	teams.add_child(_blue_list)
+	_red_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_red_list.add_theme_color_override("font_color", Color("#fca5a5"))
+	_red_list.add_theme_font_size_override("font_size", 12)
+	teams.add_child(_red_list)
+	v.add_child(teams)
+
+	var act := HBoxContainer.new()
+	act.add_theme_constant_override("separation", 6)
+	var b_btn := Button.new()
+	b_btn.text = "Maviye Geç"
+	b_btn.focus_mode = Control.FOCUS_NONE
+	b_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_btn.pressed.connect(func(): team_picked.emit(0))
+	act.add_child(b_btn)
+	var r_btn := Button.new()
+	r_btn.text = "Kırmızıya Geç"
+	r_btn.focus_mode = Control.FOCUS_NONE
+	r_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r_btn.pressed.connect(func(): team_picked.emit(1))
+	act.add_child(r_btn)
+	var lo_btn := Button.new()
+	lo_btn.text = "Yetenek (Tab)"
+	lo_btn.focus_mode = Control.FOCUS_NONE
+	lo_btn.pressed.connect(func(): loadout_requested.emit())
+	act.add_child(lo_btn)
+	v.add_child(act)
+
+	# Ev sahibi kontrolleri: Harita seçimi + Maçı Başlat
+	_host_controls.add_theme_constant_override("separation", 6)
+	_map_opt.focus_mode = Control.FOCUS_NONE
+	_map_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for lbl in MAP_LABELS:
+		_map_opt.add_item(lbl)
+	_map_opt.item_selected.connect(func(i: int): map_picked.emit(i))
+	_host_controls.add_child(_map_opt)
+	_start_btn.text = "MAÇI BAŞLAT"
+	_start_btn.focus_mode = Control.FOCUS_NONE
+	_start_btn.modulate = Color("#86efac")
+	_start_btn.pressed.connect(func(): start_requested.emit())
+	_host_controls.add_child(_start_btn)
+	v.add_child(_host_controls)
+
+	var leave_btn := Button.new()
+	leave_btn.text = "Odadan Çık"
+	leave_btn.focus_mode = Control.FOCUS_NONE
+	leave_btn.pressed.connect(func(): leave_requested.emit())
+	v.add_child(leave_btn)
+
+
+func _build_post() -> void:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.08, 0.12, 0.94)
+	style.border_color = Color("#fde047")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(10)
+	style.set_content_margin_all(10)
+	_post_panel.add_theme_stylebox_override("panel", style)
+	_post_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_post_panel.offset_left = -290
+	_post_panel.offset_right = 290
+	_post_panel.offset_top = -84
+	_post_panel.offset_bottom = -20
+	add_child(_post_panel)
+
+	var v := VBoxContainer.new()
+	_post_panel.add_child(v)
+
+	_post_host_box.add_theme_constant_override("separation", 8)
+	var b1 := Button.new()
+	b1.text = "TEKRAR OYNA"
+	b1.focus_mode = Control.FOCUS_NONE
+	b1.modulate = Color("#86efac")
+	b1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b1.pressed.connect(func(): rematch_requested.emit())
+	_post_host_box.add_child(b1)
+
+	var b2 := Button.new()
+	b2.text = "Takımları Karıştır"
+	b2.focus_mode = Control.FOCUS_NONE
+	b2.pressed.connect(func(): shuffle_rematch_requested.emit())
+	_post_host_box.add_child(b2)
+
+	var b3 := Button.new()
+	b3.text = "Lobiye Dön"
+	b3.focus_mode = Control.FOCUS_NONE
+	b3.pressed.connect(func(): return_lobby_requested.emit())
+	_post_host_box.add_child(b3)
+
+	var b4 := Button.new()
+	b4.text = "Çık"
+	b4.focus_mode = Control.FOCUS_NONE
+	b4.pressed.connect(func(): leave_requested.emit())
+	_post_host_box.add_child(b4)
+	v.add_child(_post_host_box)
+
+	_post_wait_lbl.text = "Ev sahibinin rövanşı başlatması bekleniyor..."
+	_post_wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_post_wait_lbl.add_theme_color_override("font_color", Color("#fde68a"))
+	v.add_child(_post_wait_lbl)

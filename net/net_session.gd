@@ -1,0 +1,402 @@
+class_name NetSession
+extends Node
+## Çok oyunculu oturum yöneticisi: Sunucu yetkili 60 Hz simülasyon, 30 Hz durum yayını,
+## istemci tarafı anında tahmin (client prediction) ve uzlaştırma (reconciliation).
+
+signal room_updated(room: NetRoom)
+signal world_rebuilt(world: World, local_id: int)
+signal status_message(text: String)
+signal disconnected(reason: String)
+
+const MODE_OFFLINE := 0
+const MODE_HOST := 1
+const MODE_CLIENT := 2
+const MODE_DEDICATED := 3
+const SNAPSHOT_EVERY := 2  ## 60 Hz sim / 2 = 30 Hz snapshot
+const MAX_PENDING := 48
+const REDUNDANT_INPUTS := 4
+const MAPS := ["res://maps/arena_04.txt", "res://maps/arena_03.txt", "res://maps/arena_02.txt"]
+
+var mode := MODE_OFFLINE
+var transport := NetTransport.new()
+var room := NetRoom.new()
+var world: World
+var local_id := 1
+var local_name := "Oyuncu"
+var join_code := ""
+
+# Sunucu tarafı girdi kuyrukları: peer_id -> {seq -> InputFrame} ve son onaylanan seq
+var _srv_inputs := {}
+var _srv_acks := {}
+var _srv_events_acc: Array[Dictionary] = []
+
+# İstemci tarafı tahmin tamponu: [{seq: int, input: InputFrame}]
+var _cli_seq := 0
+var _cli_pending: Array = []
+var _cli_recent: Array = []  ## yedekli gönderim için son 4 paketlenmiş girdi
+var _cli_events: Array[Dictionary] = []
+
+
+func _ready() -> void:
+	transport.peer_connected.connect(_on_peer_connected)
+	transport.peer_disconnected.connect(_on_peer_disconnected)
+	transport.packet_received.connect(_on_packet)
+	transport.connected_to_server.connect(_on_connected_to_server)
+	transport.connection_failed.connect(_on_connection_failed)
+
+
+func is_networked() -> bool:
+	return mode != MODE_OFFLINE
+
+
+func is_host() -> bool:
+	return mode == MODE_HOST or mode == MODE_DEDICATED
+
+
+func host_room(port: int, player_name: String, map_idx := 0, fixed_code := "") -> Error:
+	leave()
+	var err := transport.start_server(port)
+	if err != OK:
+		return err
+	mode = MODE_HOST
+	local_id = 1
+	local_name = player_name
+	room = NetRoom.new(fixed_code)
+	room.map_index = clampi(map_idx, 0, MAPS.size() - 1)
+	room.add_player(1, player_name)
+	_build_server_world(true)
+	room_updated.emit(room)
+	return OK
+
+
+func start_dedicated(port: int, map_idx := 0, fixed_code := "") -> Error:
+	leave()
+	var err := transport.start_server(port)
+	if err != OK:
+		return err
+	mode = MODE_DEDICATED
+	local_id = 0
+	room = NetRoom.new(fixed_code)
+	room.map_index = clampi(map_idx, 0, MAPS.size() - 1)
+	_build_server_world(true)
+	return OK
+
+
+func join_room(url: String, code: String, player_name: String) -> Error:
+	leave()
+	var err := transport.connect_to(url)
+	if err != OK:
+		return err
+	mode = MODE_CLIENT
+	local_name = player_name
+	join_code = NetRoom.normalize_code(code)
+	room = NetRoom.new(join_code)
+	status_message.emit("Bağlanılıyor...")
+	return OK
+
+
+func leave() -> void:
+	transport.close()
+	mode = MODE_OFFLINE
+	_srv_inputs.clear()
+	_srv_acks.clear()
+	_srv_events_acc.clear()
+	_cli_pending.clear()
+	_cli_recent.clear()
+	_cli_events.clear()
+	_cli_seq = 0
+
+
+# --- Lobi & Maç Komutları (İstemci veya Ev Sahibi çağırır) ---------------
+
+func request_team(team: int) -> void:
+	if is_host():
+		if room.set_team(local_id, team):
+			_respawn_player_in_lobby(local_id)
+			_broadcast_room()
+	elif transport.is_connected_client():
+		transport.send_to(1, {"t": "team", "team": team})
+
+
+func request_loadout(char_id: StringName, slot1: StringName, slot2: StringName) -> void:
+	if is_host():
+		if room.set_loadout(local_id, char_id, slot1, slot2):
+			_respawn_player_in_lobby(local_id)
+			_broadcast_room()
+	elif transport.is_connected_client():
+		transport.send_to(1, {"t": "loadout", "c": String(char_id), "s1": String(slot1), "s2": String(slot2)})
+
+
+func request_map(map_idx: int) -> void:
+	if not is_host() and room.host_id != local_id:
+		return
+	var idx := clampi(map_idx, 0, MAPS.size() - 1)
+	if is_host():
+		room.map_index = idx
+		if room.state == NetRoom.STATE_LOBBY:
+			_build_server_world(true)
+		_broadcast_room()
+	else:
+		transport.send_to(1, {"t": "map", "i": idx})
+
+
+func request_start_match() -> void:
+	if is_host():
+		_start_match_on_server()
+	elif room.host_id == local_id:
+		transport.send_to(1, {"t": "start"})
+
+
+func request_shuffle_and_rematch() -> void:
+	if is_host():
+		room.shuffle_teams()
+		_start_match_on_server()
+	elif room.host_id == local_id:
+		transport.send_to(1, {"t": "shuffle_rematch"})
+
+
+func request_return_lobby() -> void:
+	if is_host():
+		room.state = NetRoom.STATE_LOBBY
+		_build_server_world(true)
+		_broadcast_room()
+	elif room.host_id == local_id:
+		transport.send_to(1, {"t": "to_lobby"})
+
+
+# --- 60 Hz Fizik Adımı -------------------------------------------------
+
+func step_network(local_input: InputFrame) -> Array[Dictionary]:
+	transport.poll()
+	if world == null:
+		return []
+	if is_host():
+		return _step_server(local_input)
+	if mode == MODE_CLIENT:
+		return _step_client(local_input)
+	return []
+
+
+func _step_server(host_input: InputFrame) -> Array[Dictionary]:
+	var inputs := {}
+	if mode == MODE_HOST and world.fighters.has(1):
+		inputs[1] = host_input
+	for pid in _srv_inputs.keys():
+		var q: Array = _srv_inputs[pid]
+		if not q.is_empty():
+			var item: Dictionary = q.pop_front()
+			inputs[pid] = item.input
+			_srv_acks[pid] = int(item.seq)
+	var prev_winner := world.ctf.winner
+	world.step(inputs)
+	# Lobi antrenman modunda maç bitmez, ölen 1 sn'de hemen doğar!
+	if room.state == NetRoom.STATE_LOBBY:
+		world.ctf.time_left = Tuning.MATCH_TIME
+		world.ctf.winner = -1
+		world.ctf.score = [0, 0]
+		for id in world.fighters:
+			var f: Fighter = world.fighters[id]
+			if not f.alive and f.respawn_timer > 1.0:
+				f.respawn_timer = 1.0
+	elif prev_winner == -1 and world.ctf.winner != -1:
+		room.state = NetRoom.STATE_POST
+		room.record_winner(world.ctf.winner)
+		_broadcast_room()
+
+	_srv_events_acc.append_array(world.events)
+	if world.tick % SNAPSHOT_EVERY == 0 or not world.events.is_empty():
+		transport.broadcast(NetCodec.pack_world(world, _srv_events_acc, _srv_acks))
+		_srv_events_acc.clear()
+	return world.events
+
+
+func _step_client(local_input: InputFrame) -> Array[Dictionary]:
+	var out := _cli_events.duplicate()
+	_cli_events.clear()
+	if not transport.is_connected_client() or not world.fighters.has(local_id):
+		return out
+	_cli_seq += 1
+	var packed := NetCodec.pack_input(_cli_seq, local_input)
+	_cli_recent.append(packed)
+	if _cli_recent.size() > REDUNDANT_INPUTS:
+		_cli_recent.pop_front()
+	transport.send_to(1, {"t": "in", "b": _cli_recent})
+
+	# Yerel karakter için anında tahmin (client prediction): dash/zıplama/saldırı gecikmesiz!
+	_cli_pending.append({"seq": _cli_seq, "input": local_input})
+	if _cli_pending.size() > MAX_PENDING:
+		_cli_pending.pop_front()
+	_predict_local_step(local_input)
+	return out
+
+
+func _predict_local_step(inp: InputFrame) -> void:
+	var me: Fighter = world.fighters.get(local_id)
+	if me == null or not me.alive or world.ctf.winner != -1:
+		return
+	var dt := 1.0 / Tuning.TICK_RATE
+	me.step_movement(inp, world.map, world.blockers_for(me), dt)
+	Combat.handle_input(world, me, inp, dt)
+
+
+# --- Ağ Olayları -------------------------------------------------------
+
+func _on_connected_to_server() -> void:
+	local_id = transport.my_id
+	transport.send_to(1, {"t": "join", "code": join_code, "name": local_name})
+
+
+func _on_connection_failed(reason: String) -> void:
+	leave()
+	disconnected.emit(reason)
+
+
+func _on_peer_connected(_peer_id: int) -> void:
+	pass  # "join" mesajını bekler
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if not is_host():
+		return
+	room.remove_player(peer_id)
+	_srv_inputs.erase(peer_id)
+	_srv_acks.erase(peer_id)
+	if world != null and world.fighters.has(peer_id):
+		var f: Fighter = world.fighters[peer_id]
+		if f.carrying != -1:
+			world.ctf.on_fighter_died(world, f)
+		world.fighters.erase(peer_id)
+	_broadcast_room()
+
+
+func _on_packet(from_id: int, msg: Dictionary) -> void:
+	var t := String(msg.get("t", ""))
+	if is_host():
+		_handle_server_packet(from_id, t, msg)
+	else:
+		_handle_client_packet(t, msg)
+
+
+func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
+	match t:
+		"join":
+			var req_code := NetRoom.normalize_code(String(msg.get("code", "")))
+			if req_code != "" and req_code != room.code:
+				transport.send_to(from_id, {"t": "err", "m": "Oda kodu geçersiz: %s" % req_code})
+				return
+			var rec := room.add_player(from_id, String(msg.get("name", "")))
+			if rec.is_empty():
+				transport.send_to(from_id, {"t": "err", "m": "Oda dolu (en fazla 6 kişi)."})
+				return
+			_srv_inputs[from_id] = []
+			_srv_acks[from_id] = 0
+			_spawn_fighter_from_room(from_id)
+			_broadcast_room()
+			transport.send_to(from_id, {"t": "world_init", "map": room.map_index, "state": room.state})
+			transport.send_to(from_id, NetCodec.pack_world(world, [], _srv_acks))
+		"team":
+			if room.set_team(from_id, int(msg.get("team", 0))):
+				_respawn_player_in_lobby(from_id)
+				_broadcast_room()
+		"loadout":
+			if room.set_loadout(from_id, StringName(msg.get("c", "chain")), StringName(msg.get("s1", "")), StringName(msg.get("s2", ""))):
+				_respawn_player_in_lobby(from_id)
+				_broadcast_room()
+		"map":
+			if from_id == room.host_id:
+				request_map(int(msg.get("i", 0)))
+		"start":
+			if from_id == room.host_id:
+				_start_match_on_server()
+		"shuffle_rematch":
+			if from_id == room.host_id:
+				room.shuffle_teams()
+				_start_match_on_server()
+		"to_lobby":
+			if from_id == room.host_id:
+				request_return_lobby()
+		"in":
+			var ack: int = int(_srv_acks.get(from_id, 0))
+			var q: Array = _srv_inputs.get(from_id, [])
+			var last_q: int = int(q[-1].seq) if not q.is_empty() else ack
+			for packed in msg.get("b", []):
+				var seq := int(packed[0])
+				if seq > last_q:
+					q.append({"seq": seq, "input": NetCodec.unpack_input(packed)})
+					last_q = seq
+			if q.size() > 12:
+				q = q.slice(q.size() - 12)
+			_srv_inputs[from_id] = q
+
+
+func _handle_client_packet(t: String, msg: Dictionary) -> void:
+	match t:
+		"err":
+			var reason := String(msg.get("m", "Bağlantı reddedildi"))
+			leave()
+			disconnected.emit(reason)
+		"room":
+			room.apply_dict(msg.get("d", {}))
+			room_updated.emit(room)
+		"world_init":
+			var map_idx := clampi(int(msg.get("map", 0)), 0, MAPS.size() - 1)
+			room.map_index = map_idx
+			room.state = int(msg.get("state", room.state))
+			world = World.new(MapData.load_file(MAPS[map_idx]))
+			_cli_pending.clear()
+			world_rebuilt.emit(world, local_id)
+			room_updated.emit(room)
+		"snap":
+			if world == null:
+				world = World.new(MapData.load_file(MAPS[clampi(room.map_index, 0, MAPS.size() - 1)]))
+				world_rebuilt.emit(world, local_id)
+			var evs := NetCodec.apply_snapshot(world, msg)
+			_cli_events.append_array(evs)
+			# Uzlaştırma (Reconciliation): sunucunun henüz onaylamadığı yerel girdileri yeniden oynat!
+			var acks: Dictionary = msg.get("acks", {})
+			var ack := int(acks.get(local_id, 0))
+			var kept: Array = []
+			for item in _cli_pending:
+				if int(item.seq) > ack:
+					kept.append(item)
+					_predict_local_step(item.input)
+			_cli_pending = kept
+
+
+# --- Sunucu Yardımcıları -----------------------------------------------
+
+func _build_server_world(lobby_mode: bool) -> void:
+	var map := MapData.load_file(MAPS[clampi(room.map_index, 0, MAPS.size() - 1)])
+	world = World.new(map)
+	room.state = NetRoom.STATE_LOBBY if lobby_mode else NetRoom.STATE_MATCH
+	var ids := room.players.keys()
+	ids.sort()
+	for id in ids:
+		_spawn_fighter_from_room(id)
+	_srv_events_acc.clear()
+	transport.broadcast({"t": "world_init", "map": room.map_index, "state": room.state})
+	transport.broadcast(NetCodec.pack_world(world, [], _srv_acks))
+	world_rebuilt.emit(world, local_id)
+
+
+func _start_match_on_server() -> void:
+	_build_server_world(false)
+	_broadcast_room()
+
+
+func _spawn_fighter_from_room(peer_id: int) -> void:
+	if world == null or not room.players.has(peer_id):
+		return
+	var p: Dictionary = room.players[peer_id]
+	world.fighters.erase(peer_id)
+	world.add_fighter(peer_id, int(p.team), p.char_id, [p.slot1, p.slot2])
+
+
+func _respawn_player_in_lobby(peer_id: int) -> void:
+	if room.state == NetRoom.STATE_LOBBY:
+		_spawn_fighter_from_room(peer_id)
+
+
+func _broadcast_room() -> void:
+	transport.broadcast({"t": "room", "d": room.to_dict()})
+	room_updated.emit(room)

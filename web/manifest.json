@@ -1,0 +1,9 @@
+{
+  "name": "Kaos Arena",
+  "short_name": "Kaos Arena",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1c1922",
+  "theme_color": "#1c1922"
+}

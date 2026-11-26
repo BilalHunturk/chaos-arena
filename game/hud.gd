@@ -17,6 +17,8 @@ const FLAG_ICON_X := 205.0  ## skor panelinin yanındaki bayrak simgelerinin mer
 
 var _world: World
 var _player_id := 0
+var _player_names := {}  ## id -> gerçek oyuncu adı (çok oyunculu modda)
+var _in_lobby := false
 var _canvas := Control.new()
 const PANEL_RADIUS := 8
 const PANEL_PAD := 12.0
@@ -38,10 +40,17 @@ func _ready() -> void:
 	add_child(_canvas)
 
 
-func setup(world: World, player_id: int) -> void:
+func setup(world: World, player_id: int, names := {}, in_lobby := false) -> void:
 	_world = world
 	_player_id = player_id
+	_player_names = names.duplicate()
+	_in_lobby = in_lobby
 	_banners.clear()
+
+
+func set_lobby_info(names: Dictionary, in_lobby: bool) -> void:
+	_player_names = names.duplicate()
+	_in_lobby = in_lobby
 
 
 func _process(delta: float) -> void:
@@ -117,8 +126,8 @@ func _draw_hud() -> void:
 	_text(Vector2(0, 38), "MAVİ %d – %d KIRMIZI" % [ctf.score[0], ctf.score[1]], 28, Palette.HUD_TEXT, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var secs := ceili(maxf(ctf.time_left, 0.0))
 	var clock := "%d:%02d" % [floori(secs / 60.0), secs % 60]
-	var clock_line := ("%d. YARI  ·  %s" % [ctf.half, clock]) if has_halves else clock
-	_text(Vector2(0, 64), clock_line, 21, Palette.HUD_TEXT_DIM, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+	var clock_line := "ANTRENMAN LOBİSİ" if _in_lobby else (("%d. YARI  ·  %s" % [ctf.half, clock]) if has_halves else clock)
+	_text(Vector2(0, 64), clock_line, 21, Color("#86efac") if _in_lobby else Palette.HUD_TEXT_DIM, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if ctf.overtime:
 		_text(Vector2(0, 96), "UZATMA: İLK SAYI KAZANIR", 18, Color("#fbbf24"), vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	elif has_halves:
@@ -317,7 +326,8 @@ func _draw_end_screen(vp: Vector2) -> void:
 		y += 34.0
 		var f: Fighter = _world.fighters[id]
 		var st := _world.stats_of(id)
-		var who := ("SEN · " if id == _player_id else "Kukla · ") + str(f.def.name)
+		var label_name := String(_player_names.get(id, "SEN" if id == _player_id else "Kukla"))
+		var who := (label_name + (" (sen)" if id == _player_id and _player_names.has(id) else "") + " · " + str(f.def.name))
 		var vals := [who, str(st.kills), str(st.deaths), str(st.damage), str(st.captures), awards.get(id, "")]
 		_canvas.draw_rect(Rect2(x0 + 12.0, y - 22.0, 4.0, 28.0), _team_color(f.team))
 		var tc := Palette.HUD_TEXT if id != _player_id else Color("#fde68a")

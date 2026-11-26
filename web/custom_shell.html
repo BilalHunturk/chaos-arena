@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+	<meta name="mobile-web-app-capable" content="yes">
+	<meta name="theme-color" content="#1c1922">
+	<link rel="manifest" href="manifest.json">
+	<title>$GODOT_PROJECT_NAME</title>
+	<style>
+		html, body {
+			margin: 0; padding: 0; width: 100%; height: 100%;
+			overflow: hidden; background: #1c1922; color: #f6efdc;
+			font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+			touch-action: none; user-select: none; -webkit-user-select: none;
+			-webkit-touch-callout: none; overscroll-behavior: none;
+		}
+		#canvas {
+			display: block; width: 100%; height: 100%;
+			touch-action: none; outline: none;
+		}
+		.overlay {
+			position: fixed; inset: 0; display: flex; flex-direction: column;
+			align-items: center; justify-content: center; gap: 14px;
+			background: rgba(20, 17, 26, 0.94); z-index: 30; text-align: center; padding: 24px;
+		}
+		.hidden { display: none !important; }
+		.btn {
+			background: #facc15; color: #1a1612; border: none; border-radius: 10px;
+			padding: 14px 28px; font-size: 18px; font-weight: 700; cursor: pointer;
+		}
+		#ios-tip {
+			position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%;
+			transform: translateX(-50%); background: rgba(24, 21, 30, 0.92);
+			border: 1px solid #7fb2ff; border-radius: 10px; padding: 10px 16px;
+			font-size: 13px; z-index: 25; display: flex; gap: 10px; align-items: center;
+		}
+		#rotate-overlay { z-index: 40; }
+		@media (orientation: landscape) {
+			#rotate-overlay { display: none !important; }
+		}
+	</style>
+	$GODOT_HEAD_INCLUDE
+</head>
+<body>
+	<canvas id="canvas"></canvas>
+
+	<div id="loading" class="overlay">
+		<h1 style="margin:0;color:#fde68a;">KAOS ARENA</h1>
+		<div id="status-text">Yükleniyor...</div>
+	</div>
+
+	<div id="tap-start" class="overlay hidden">
+		<h1 style="margin:0;color:#fde68a;">KAOS ARENA</h1>
+		<p style="margin:0;opacity:0.85;">Sesi açmak ve tam ekranda oynamak için dokun.</p>
+		<button id="play-btn" class="btn">OYNAMAK İÇİN DOKUN</button>
+	</div>
+
+	<div id="rotate-overlay" class="overlay">
+		<h2 style="margin:0;color:#fde68a;">Telefonu Yan Çevir</h2>
+		<p style="margin:0;opacity:0.85;">Kaos Arena yatay ekranda iki başparmakla oynanır.</p>
+	</div>
+
+	<div id="ios-tip" class="hidden">
+		<span>Tam ekran için Paylaş → <b>Ana Ekrana Ekle</b></span>
+		<button onclick="this.parentElement.classList.add('hidden')" style="background:none;border:none;color:#fde68a;font-weight:700;cursor:pointer;">✕</button>
+	</div>
+
+	<script src="$GODOT_URL"></script>
+	<script>
+		// iOS yakınlaştırma / çift dokunma hareketlerini engelle
+		['gesturestart', 'gesturechange', 'gestureend'].forEach(ev =>
+			document.addEventListener(ev, e => e.preventDefault(), { passive: false })
+		);
+
+		const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+		const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+		if (isIOS && !isStandalone) {
+			document.getElementById('ios-tip').classList.remove('hidden');
+		}
+
+		let wakeLock = null;
+		async function keepAwake() {
+			try {
+				if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+			} catch (_) {}
+		}
+		document.addEventListener('visibilitychange', () => {
+			if (document.visibilityState === 'visible') keepAwake();
+		});
+
+		const engine = new Engine($GODOT_CONFIG);
+		const statusText = document.getElementById('status-text');
+		const loading = document.getElementById('loading');
+		const tapStart = document.getElementById('tap-start');
+
+		engine.startGame({
+			onProgress: (cur, total) => {
+				if (total > 0) statusText.textContent = 'Yükleniyor... %' + Math.round((cur / total) * 100);
+			}
+		}).then(() => {
+			loading.classList.add('hidden');
+			if ('ontouchstart' in window) tapStart.classList.remove('hidden');
+			else keepAwake();
+		}).catch(err => {
+			statusText.textContent = 'Hata: ' + err.message;
+		});
+
+		document.getElementById('play-btn').addEventListener('touchend', activateMobile, { passive: true });
+		document.getElementById('play-btn').addEventListener('click', activateMobile);
+
+		async function activateMobile() {
+			tapStart.classList.add('hidden');
+			keepAwake();
+			try {
+				if (!isIOS && document.documentElement.requestFullscreen) {
+					await document.documentElement.requestFullscreen();
+					if (screen.orientation && screen.orientation.lock) {
+						await screen.orientation.lock('landscape');
+					}
+				}
+			} catch (_) {}
+		}
+	</script>
+</body>
+</html>
