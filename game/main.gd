@@ -8,7 +8,7 @@ const PLAYER_TEAM := 0
 const DUMMIES := {11: &"chain", 12: &"earth", 13: &"blade"}
 const DEMO_START := 1.0
 const DEMO_INTERVAL := 0.3
-const CHAR_KEYS := {KEY_F1: &"chain", KEY_F2: &"earth", KEY_F3: &"blade"}
+const CHAR_KEYS := {KEY_F1: &"chain", KEY_F2: &"earth", KEY_F3: &"blade", KEY_F5: &"archer"}
 const DUMMY_PATROL_PERIOD := 3.0
 const DUMMY_JUMP_EVERY := 2.2
 const DUMMY_DASH_EVERY := 5.0
@@ -128,6 +128,12 @@ func _ready() -> void:
 	lobby_ui.shuffle_rematch_requested.connect(func(): net.request_shuffle_and_rematch())
 	lobby_ui.return_lobby_requested.connect(func(): net.request_return_lobby())
 	lobby_ui.leave_requested.connect(_return_to_menu)
+	lobby_ui.solo_rematch_requested.connect(_new_offline_match)
+	lobby_ui.solo_next_mode_requested.connect(func():
+		mode_index = (mode_index + 1) % CtfRules.MODE_NAMES.size()
+		_new_offline_match()
+		hud.notify("Mod: %s" % CtfRules.MODE_NAMES[mode_index], Color("#fde047"))
+	)
 	add_child(lobby_ui)
 
 	menu_ui = MenuUi.new()
@@ -246,6 +252,8 @@ func _new_offline_match() -> void:
 	world = World.new(map, mode_index)
 	if ferman_ui:
 		ferman_ui.hide_offer()
+	if lobby_ui:
+		lobby_ui.hide_all()
 	var lo: Array[StringName] = loadout_panel.loadout_for(player_char) if loadout_panel else CharacterDefs.default_loadout(player_char)
 	world.add_fighter(PLAYER_ID, PLAYER_TEAM, player_char, lo)
 	for id in DUMMIES:
@@ -342,6 +350,8 @@ func _on_ferman_chosen(ferman_id: StringName) -> void:
 		net.request_pick_ferman(ferman_id)
 	elif world != null and world.fighters.has(local_id):
 		(world.fighters[local_id] as Fighter).add_ferman(ferman_id)
+	if sfx:
+		sfx.play_ferman_pick()
 	hud.notify("Ferman alındı: %s!" % info.name, Color(String(info.color)))
 
 
@@ -423,7 +433,7 @@ func _physics_process(_delta: float) -> void:
 					inputs[id] = _dummy_input(id)
 			elif dummy_mode == 2:
 				for id in DUMMIES:
-					inputs[id] = _combat_bot_input(id)
+					inputs[id] = BotAi.compute_input(world, id)
 		world.step(inputs)
 		events = world.events
 
@@ -433,6 +443,15 @@ func _physics_process(_delta: float) -> void:
 			swapped = true
 		elif ev.type == "ferman_offer":
 			_offer_ferman_to_local()
+			if not net.is_networked():
+				for bid in DUMMIES:
+					var bf: Fighter = world.fighters.get(bid)
+					if bf != null:
+						var pick := BotAi.pick_ferman_for_bot(bf, world.tick + bid * 71)
+						if pick != &"":
+							bf.add_ferman(pick)
+		elif ev.type == "match_end" and not net.is_networked():
+			lobby_ui.sync_solo_post(world, local_id)
 	hud.consume_events()
 	sfx.consume_events(world)
 	interp.capture(world)
@@ -450,53 +469,6 @@ func _dummy_input(id: int) -> InputFrame:
 	fr.jump = tick % roundi(DUMMY_JUMP_EVERY * Tuning.TICK_RATE) == 0
 	fr.dash = tick % roundi(DUMMY_DASH_EVERY * Tuning.TICK_RATE) == 0
 	fr.aim = Vector2(fr.move.x, 0.0)
-	return fr
-
-
-func _combat_bot_input(id: int) -> InputFrame:
-	var fr := InputFrame.new()
-	var bot: Fighter = world.fighters.get(id)
-	var target: Fighter = world.fighters.get(PLAYER_ID)
-	if bot == null or not bot.alive or target == null or not target.alive:
-		return fr
-	var diff := target.center() - bot.center()
-	var dist := diff.length()
-	var dir := diff.normalized() if dist > 1.0 else Vector2(-1, 0)
-	var tick := world.tick + id * 23
-	fr.aim = dir
-
-	var ideal_dist := 110.0 if bot.char_id == &"blade" else (175.0 if bot.char_id == &"chain" else 360.0)
-	if dist > ideal_dist + 30.0:
-		fr.move.x = signf(diff.x)
-	elif dist < ideal_dist - 60.0 and bot.char_id == &"earth":
-		fr.move.x = -signf(diff.x)
-	elif absf(diff.x) > 18.0:
-		fr.move.x = signf(diff.x)
-
-	if (diff.y < -95.0 and tick % 28 == 0) or (tick % 95 == 0 and dist < 420.0):
-		fr.jump = true
-	if bot.dash_ready:
-		if target.attack_phase == Combat.PHASE_WINDUP and dist < 210.0 and tick % 18 == 0:
-			fr.dash = true
-			fr.move = Vector2(-signf(diff.x), -0.4).normalized()
-		elif dist > 320.0 and dist < 540.0 and tick % 90 == 0:
-			fr.dash = true
-			fr.move = dir
-	if bot.char_id == &"earth":
-		if dist < 580.0 and bot.attack_cd <= 0.0 and tick % 24 == 0:
-			fr.attack = true
-		elif dist < 290.0 and bot.special2_cd <= 0.0 and tick % 40 == 0:
-			fr.special2 = true
-		elif dist < 230.0 and bot.special_cd <= 0.0 and tick % 55 == 0:
-			fr.special = true
-	else:
-		var melee_r := 150.0 if bot.char_id == &"blade" else 210.0
-		if dist <= melee_r and tick % 14 == 0:
-			fr.attack = true
-		elif dist <= 180.0 and bot.special2_cd <= 0.0 and tick % 35 == 0:
-			fr.special2 = true
-		elif dist > 150.0 and dist < 460.0 and bot.special_cd <= 0.0 and tick % 45 == 0:
-			fr.special = true
 	return fr
 
 

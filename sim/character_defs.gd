@@ -3,13 +3,14 @@ extends RefCounted
 ## Karakter başına sayılar ve özgün yetenek havuzları. Kimlikler: chain, earth, blade.
 ## Her karakter 2 aktif özel yetenek yuvasına (Özel 1 / Özel 2) 3 özgün yetenekten seçim yapabilir.
 
-const IDS: Array[StringName] = [&"chain", &"earth", &"blade"]
+const IDS: Array[StringName] = [&"chain", &"earth", &"blade", &"archer"]
 
 ## Her karakterin seçilebilir özel yetenek havuzu (sıra: varsayılan Yuva 1, varsayılan Yuva 2, 3. seçenek).
 const ABILITY_POOL := {
 	&"chain": [&"hook", &"whirl", &"anchor"],
 	&"earth": [&"wall", &"fissure", &"orbit"],
 	&"blade": [&"lunge", &"crescent", &"echo"],
+	&"archer": [&"volley", &"vault", &"caltrop"],
 }
 
 ## Varsayılan yetenek dizilimi [Özel 1 (Sağ Tık), Özel 2 (Q/E)].
@@ -17,6 +18,7 @@ const DEFAULT_LOADOUT := {
 	&"chain": [&"hook", &"whirl"],
 	&"earth": [&"wall", &"fissure"],
 	&"blade": [&"lunge", &"crescent"],
+	&"archer": [&"volley", &"vault"],
 }
 
 ## Yetenek metadata'sı (HUD, yetenek seçimi paneli ve bekleme anahtarları için).
@@ -30,6 +32,9 @@ const ABILITY_INFO := {
 	&"lunge": {"name": "Delici Atılma", "cd_key": "lunge_cd", "desc": "İçinden geçip kanatır, dash yeniler; bitirici kanamayı patlatır!"},
 	&"crescent": {"name": "Hilal Süpürmesi", "cd_key": "crescent_cd", "desc": "Sıçramalı geniş 300° kesi; rakipleri biçer ve mermileri keser."},
 	&"echo": {"name": "Yankı Kesisi", "cd_key": "echo_cd", "desc": "İleri kayıp kesik izi bırakır; 0,45 sn sonra tüm hat patlar."},
+	&"volley": {"name": "Yaylım Ateşi", "cd_key": "volley_cd", "desc": "Yelpaze şeklinde 3 hızlı ok birden fırlatır."},
+	&"vault": {"name": "Geri Sıçrama", "cd_key": "vault_cd", "desc": "Nişanın tersine akrobatik sıçrarken öne ağır itici ok atar."},
+	&"caltrop": {"name": "Dikenli Tuzak", "cd_key": "caltrop_cd", "desc": "Yere dikenli tuzak bırakır; basan rakipler hasar alır ve yavaşlar."},
 }
 
 const DEFS := {
@@ -98,6 +103,27 @@ const DEFS := {
 		"echo_damage": 12, "echo_burst_damage": 24, "echo_distance": 215.0 * Tuning.CHAR_SCALE,
 		"echo_delay": 0.45, "echo_width": 48.0, "echo_cd": 5.2,
 		"echo_windup": 0.05, "echo_active": 0.10, "echo_recovery": 0.08,
+	},
+	&"archer": {  # Kemankeş — çevik uzak menzil, ok yağmuru, geri sıçrama ve alan tuzağı
+		"name": "Kemankeş",
+		"hp": 88, "run_speed": 318.0 * Tuning.CHAR_SCALE, "body_size": Vector2(36, 78),
+		# Temel saldırı: hızlı ok
+		"arrow_damage": 19, "arrow_speed": 1480.0 * Tuning.CHAR_SCALE, "arrow_radius": 9.0,
+		"arrow_cd": 0.40, "arrow_range": 1220.0 * Tuning.CHAR_SCALE,
+		"arrow_windup": 0.06, "arrow_active": 0.0, "arrow_recovery": 0.08, "arrow_root": 0.0,
+		# Özel 1: Yaylım Ateşi (3'lü ok yelpazesi)
+		"volley_damage": 14, "volley_speed": 1420.0 * Tuning.CHAR_SCALE, "volley_radius": 8.0,
+		"volley_range": 920.0 * Tuning.CHAR_SCALE, "volley_spread_deg": 11.0, "volley_cd": 4.4,
+		"volley_windup": 0.08, "volley_active": 0.0, "volley_recovery": 0.10, "volley_root": 0.0,
+		# Özel 2: Geri Sıçrama + Ağır Ok
+		"vault_damage": 20, "vault_speed": 1550.0 * Tuning.CHAR_SCALE, "vault_radius": 11.0,
+		"vault_range": 1000.0 * Tuning.CHAR_SCALE, "vault_leap_x": 560.0, "vault_leap_y": 440.0,
+		"vault_knockback": 40.0 * Tuning.CHAR_SCALE, "vault_cd": 4.8,
+		"vault_windup": 0.04, "vault_active": 0.0, "vault_recovery": 0.08, "vault_root": 0.0,
+		# Özel 3: Dikenli Tuzak (yavaşlatan yer tuzağı)
+		"caltrop_damage": 16, "caltrop_radius": 58.0, "caltrop_duration": 7.0,
+		"caltrop_slow_time": 1.6, "caltrop_slow_mult": 0.55, "caltrop_cd": 5.5,
+		"caltrop_windup": 0.05, "caltrop_active": 0.0, "caltrop_recovery": 0.07, "caltrop_root": 0.0,
 	},
 }
 

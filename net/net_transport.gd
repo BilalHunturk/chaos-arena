@@ -13,6 +13,7 @@ var peer: WebSocketMultiplayerPeer
 var is_server := false
 var my_id := 0
 var _was_connected := false
+var _connected_peers := {}
 
 
 func start_server(port: int) -> Error:
@@ -24,8 +25,14 @@ func start_server(port: int) -> Error:
 		return err
 	is_server = true
 	my_id = 1
-	peer.peer_connected.connect(func(id: int): peer_connected.emit(id))
-	peer.peer_disconnected.connect(func(id: int): peer_disconnected.emit(id))
+	peer.peer_connected.connect(func(id: int):
+		_connected_peers[id] = true
+		peer_connected.emit(id)
+	)
+	peer.peer_disconnected.connect(func(id: int):
+		_connected_peers.erase(id)
+		peer_disconnected.emit(id)
+	)
 	return OK
 
 
@@ -79,12 +86,26 @@ func poll() -> void:
 func send_to(target_id: int, msg: Dictionary) -> void:
 	if peer == null:
 		return
+	if is_server:
+		if target_id > 0 and not _connected_peers.has(target_id):
+			return
+		var wsp := peer.get_peer(target_id) if target_id > 0 else null
+		if wsp != null and wsp.get_ready_state() != WebSocketPeer.STATE_OPEN:
+			return
+	elif not is_connected_client():
+		return
 	peer.set_target_peer(target_id)
 	peer.put_packet(NetCodec.encode(msg))
 
 
 func broadcast(msg: Dictionary) -> void:
-	send_to(0, msg)
+	if peer == null:
+		return
+	if is_server:
+		for id in _connected_peers.keys():
+			send_to(int(id), msg)
+	else:
+		send_to(0, msg)
 
 
 func close() -> void:
@@ -94,3 +115,4 @@ func close() -> void:
 	is_server = false
 	my_id = 0
 	_was_connected = false
+	_connected_peers.clear()

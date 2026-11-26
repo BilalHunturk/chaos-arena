@@ -88,6 +88,7 @@ static func _basic_kind(char_id: StringName) -> StringName:
 		&"chain": return &"swing"
 		&"earth": return &"rock"
 		&"blade": return &"combo"
+		&"archer": return &"arrow"
 	return &"combo"
 
 
@@ -173,6 +174,7 @@ static func _start_attack(world: World, f: Fighter, kind: StringName, aim: Vecto
 			&"swing": f.attack_cd = f.def.swing_cd
 			&"rock": f.attack_cd = f.def.rock_cd
 			&"combo": f.attack_cd = f.def.combo_hit_cd
+			&"arrow": f.attack_cd = f.def.arrow_cd
 	elif slot == 1:
 		f.special_cd = CharacterDefs.ability_cooldown(f.def, kind) * f.cd_mult()
 	elif slot == 2:
@@ -253,6 +255,10 @@ static func _enter_active(world: World, f: Fighter) -> void:
 		&"wall": _earth_wall(world, f, aim)
 		&"fissure": _start_fissure(world, f, aim)
 		&"orbit": _start_orbit(world, f)
+		&"arrow": _arrow(world, f, aim, f.attack_is_dash_strike)
+		&"volley": _volley(world, f, aim)
+		&"vault": _vault(world, f, aim)
+		&"caltrop": _caltrop(world, f, aim)
 
 
 static func _active_tick(world: World, f: Fighter, dt: float) -> void:
@@ -732,11 +738,11 @@ static func _step_orbit(world: World, f: Fighter, dt: float) -> void:
 				if e.alive:
 					e.vel.x += signf(push.x if absf(push.x) > 0.1 else float(f.facing)) * 220.0
 				break
-	# Rakip kayaları engelle
+	# Rakip kayaları ve okları engelle
 	var kept: Array = []
 	for p in world.projectiles:
 		var blocked := false
-		if p.team != f.team and p.kind == "rock":
+		if p.team != f.team and (p.kind == "rock" or p.kind == "arrow"):
 			for sp in positions:
 				if (p.pos as Vector2).distance_to(sp) <= stone_r + float(p.radius):
 					blocked = true
@@ -870,7 +876,69 @@ static func _step_hazard(world: World, h: Dictionary, dt: float) -> bool:
 					if _point_segment_dist(e.center(), a, b) <= 32.0:
 						world.apply_damage(e, int(h.damage), owner_f, Vector2.ZERO, &"flame", e.center(), false)
 			return true
+		"caltrop":
+			h.timer -= dt
+			if float(h.timer) <= 0.0:
+				return false
+			var pos: Vector2 = h.pos
+			var rad: float = float(h.radius)
+			var box := Rect2(pos.x - rad, pos.y - 22.0, rad * 2.0, 26.0)
+			for id in world.fighters:
+				var e: Fighter = world.fighters[id]
+				if not e.alive or e.team == h.team or (h.hit_ids as Array).has(e.id):
+					continue
+				if e.rect().intersects(box):
+					(h.hit_ids as Array).append(e.id)
+					world.apply_damage(e, int(h.damage), owner_f, Vector2.UP, &"caltrop", pos, false)
+					if e.alive and e.can_be_hit():
+						e.slow_timer = maxf(e.slow_timer, float(h.slow_time))
+						e.slow_mult = minf(e.slow_mult, float(h.slow_mult))
+			return true
 	return false
+
+
+# --- Kemankeş ----------------------------------------------------------
+
+static func _arrow(world: World, f: Fighter, aim: Vector2, empowered := false) -> void:
+	var dmg: int = int(f.def.arrow_damage) + (Tuning.DASH_STRIKE_BONUS_DMG if empowered else 0)
+	var spd: float = float(f.def.arrow_speed) * (1.15 if empowered else 1.0)
+	_spawn_projectile(world, f, "arrow", aim, spd, float(f.def.arrow_radius), float(f.def.arrow_range), {
+		"damage": dmg, "knockback": 0.0,
+	})
+
+
+static func _volley(world: World, f: Fighter, aim: Vector2) -> void:
+	var base_a := aim.angle()
+	var spread := deg_to_rad(float(f.def.volley_spread_deg))
+	for k in [-1.0, 0.0, 1.0]:
+		var dir := Vector2.from_angle(base_a + k * spread)
+		_spawn_projectile(world, f, "arrow", dir, float(f.def.volley_speed), float(f.def.volley_radius), float(f.def.volley_range), {
+			"damage": int(f.def.volley_damage), "knockback": 0.0,
+		})
+
+
+static func _vault(world: World, f: Fighter, aim: Vector2) -> void:
+	var back_x := -signf(aim.x) if absf(aim.x) > 0.1 else float(-f.facing)
+	f.vel = Vector2(back_x * float(f.def.vault_leap_x), -float(f.def.vault_leap_y))
+	f.on_floor = false
+	_spawn_projectile(world, f, "arrow", aim, float(f.def.vault_speed), float(f.def.vault_radius), float(f.def.vault_range), {
+		"damage": int(f.def.vault_damage), "knockback": float(f.def.vault_knockback),
+	})
+
+
+static func _caltrop(world: World, f: Fighter, aim: Vector2) -> void:
+	var side := signf(aim.x) if absf(aim.x) > 0.1 else float(f.facing)
+	var cx := f.pos.x + side * 44.0
+	var gy := _ground_y(world.map, cx, f.pos.y)
+	world.hazards.append({
+		"id": world.new_entity_id(), "kind": "caltrop",
+		"owner_id": f.id, "team": f.team,
+		"pos": Vector2(cx, gy), "radius": float(f.def.caltrop_radius),
+		"timer": float(f.def.caltrop_duration), "max_timer": float(f.def.caltrop_duration),
+		"damage": int(f.def.caltrop_damage),
+		"slow_time": float(f.def.caltrop_slow_time), "slow_mult": float(f.def.caltrop_slow_mult),
+		"hit_ids": [],
+	})
 
 
 # --- Mermi ilerletme ---------------------------------------------------
@@ -893,6 +961,9 @@ static func _step_projectile(world: World, p: Dictionary, dt: float) -> bool:
 					return false
 			"anchor":
 				if _anchor_step_hit(world, p, owner_f, box, enemy_walls):
+					return false
+			"arrow":
+				if _arrow_step_hit(world, p, owner_f, box, enemy_walls):
 					return false
 			_:
 				if _rock_step_hit(world, p, owner_f, box, enemy_walls):
@@ -936,6 +1007,25 @@ static func _anchor_step_hit(world: World, p: Dictionary, owner_f: Fighter, box:
 				e.tether_timer = float(p.tether_duration)
 				e.tether_owner = owner_f.id
 				world.events.append({"type": "anchor_bind", "target": e.id, "source": owner_f.id, "pos": e.tether_pos})
+			return true
+	return _blocked(world, box, enemy_walls)
+
+
+static func _arrow_step_hit(world: World, p: Dictionary, owner_f: Fighter, box: Rect2, enemy_walls: Array[Rect2]) -> bool:
+	for e in _enemies(world, owner_f):
+		if e.rect().intersects(box):
+			var kb: float = float(p.get("knockback", 0.0))
+			world.apply_damage(e, int(p.damage), owner_f, (p.vel as Vector2).normalized(), &"arrow", p.pos, kb > 0.0)
+			if kb > 0.0 and e.alive:
+				_knockback(owner_f, e, kb, false)
+			return true
+	for wall in world.walls:
+		if wall.team != p.team and (wall.rect as Rect2).intersects(box):
+			world.damage_wall(wall, int(p.damage))
+			return true
+	for b in world.barricades:
+		if int(b.hp) > 0 and (b.rect as Rect2).intersects(box):
+			world.damage_barricade(b, int(p.damage))
 			return true
 	return _blocked(world, box, enemy_walls)
 

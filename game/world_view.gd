@@ -919,6 +919,17 @@ func _draw_projectiles() -> void:
 			draw_line(pos - side * 14.0, pos + side * 14.0, Palette.TEAM_SCARF[team], 3.5)
 			draw_circle(pos, p.radius * 0.35, Palette.TEAM_ACCENT[team])
 			continue
+		if p.kind == "arrow":
+			var dir: Vector2 = (p.vel as Vector2).normalized()
+			var side := dir.orthogonal()
+			var tail := pos - dir * 24.0
+			var tip := pos + dir * 14.0
+			draw_line(tail, tip, Palette.LIGHT, 2.6)
+			var head := PackedVector2Array([tip + dir * 5.0, tip - dir * 5.0 + side * 5.0, tip - dir * 5.0 - side * 5.0])
+			draw_colored_polygon(head, Palette.TEAM_ACCENT[team])
+			draw_line(tail + dir * 4.0, tail - dir * 2.0 + side * 5.0, Palette.TEAM_SCARF[team], 2.0)
+			draw_line(tail + dir * 4.0, tail - dir * 2.0 - side * 5.0, Palette.TEAM_SCARF[team], 2.0)
+			continue
 		# taş: küçük, dönen T bloğu (Toprakçı'nın elindeki taşla aynı biçim), takım taş tonunda
 		var size: float = p.radius * 2.2
 		var blk := _rock_block()
@@ -1158,8 +1169,11 @@ func _draw_fighter_overlay(f: Fighter) -> void:
 	var feet := _interp.pos_of("f%d" % f.id, alpha)
 	var top := feet.y - maxf(f.size().y, _visual_height(f))
 	if f.carrying != -1:
-		_fx.draw_circle(Vector2(feet.x, top - 6.0), 5.0, Palette.TEAM_BODY[f.carrying])
-		_fx.draw_circle(Vector2(feet.x, top - 6.0), 3.0, Palette.TEAM_ACCENT[f.carrying])
+		var is_gold := f.carrying == CtfRules.NEUTRAL_FLAG
+		var outer := Color("#b45309") if is_gold else Palette.TEAM_BODY[f.carrying]
+		var inner := Color("#facc15") if is_gold else Palette.TEAM_ACCENT[f.carrying]
+		_fx.draw_circle(Vector2(feet.x, top - 6.0), 5.0, outer)
+		_fx.draw_circle(Vector2(feet.x, top - 6.0), 3.0, inner)
 	if f.id == _player_id:
 		# Yerel oyuncu işareti: 6 kişilik kaosta kendini tek bakışta bulmak için küçük altın ok.
 		var tip := Vector2(feet.x, top - 10.0)
@@ -1268,6 +1282,15 @@ func _draw_ability_fx() -> void:
 			var k := clampf(float(h.timer) / maxf(float(h.max_timer), 0.001), 0.0, 1.0)
 			_fx.draw_line(a, b, Color("#f97316", 0.75 * k), 14.0 * k)
 			_fx.draw_line(a, b, Color("#fef08a", 0.9 * k), 5.0 * k)
+		elif h.kind == "caltrop":
+			var p: Vector2 = h.pos
+			var rad: float = float(h.radius)
+			var col := Palette.TEAM_ACCENT[team]
+			_fx.draw_line(p - Vector2(rad, 1.0), p + Vector2(rad, 1.0), Color(col, 0.45), 3.0)
+			for off in [-rad * 0.6, -rad * 0.2, rad * 0.2, rad * 0.6]:
+				var sp := PackedVector2Array([p + Vector2(off - 7.0, 0.0), p + Vector2(off, -14.0), p + Vector2(off + 7.0, 0.0)])
+				_fx.draw_colored_polygon(sp, MACE_DARK)
+				_fx.draw_polyline(PackedVector2Array([sp[0], sp[1], sp[2], sp[0]]), col, 1.6)
 
 	# Genişleyen etki halkaları (Clash, Perfect Dodge, Patlama, Deflect)
 	for rg in _rings:

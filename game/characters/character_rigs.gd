@@ -6,6 +6,7 @@ const ATTACK_ANIMS := {
 	&"blade": ["combo1", "combo2", "combo3", "lunge"],
 	&"chain": ["swing", "hook"],
 	&"earth": ["rock", "wall"],
+	&"archer": ["arrow", "volley", "vault", "caltrop"],
 }
 
 static var _cache := {}
@@ -20,6 +21,8 @@ static func get_rig(char_id: StringName) -> RigDef:
 				_cache[char_id] = ChainRig.build()
 			&"earth":
 				_cache[char_id] = EarthRig.build()
+			&"archer":
+				_cache[char_id] = ArcherRig.build()
 			_:
 				var anims: Array[String] = []
 				anims.assign(ATTACK_ANIMS[char_id])

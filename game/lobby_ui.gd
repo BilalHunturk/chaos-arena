@@ -12,9 +12,11 @@ signal rematch_requested()
 signal shuffle_rematch_requested()
 signal return_lobby_requested()
 signal leave_requested()
+signal solo_rematch_requested()
+signal solo_next_mode_requested()
 
 const MAP_LABELS := ["Kaos Vadisi (CS x LoL)", "Hisar ve Çarşı", "Surlar (Simetrik)"]
-const CHAR_SHORT := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı"}
+const CHAR_SHORT := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı", &"archer": "Kemankeş"}
 
 var _lobby_panel := PanelContainer.new()
 var _post_panel := PanelContainer.new()
@@ -25,7 +27,9 @@ var _map_opt := OptionButton.new()
 var _mode_opt := OptionButton.new()
 var _start_btn := Button.new()
 var _host_controls := HBoxContainer.new()
+var _post_summary_lbl := Label.new()
 var _post_host_box := HBoxContainer.new()
+var _post_solo_box := HBoxContainer.new()
 var _post_wait_lbl := Label.new()
 
 
@@ -75,7 +79,37 @@ func sync(room: NetRoom, local_id: int, is_networked: bool) -> void:
 		_mode_opt.select(room.mode_index)
 	_host_controls.visible = is_host
 	_post_host_box.visible = is_host
+	_post_solo_box.visible = false
 	_post_wait_lbl.visible = not is_host
+	_post_summary_lbl.visible = false
+
+
+func sync_solo_post(world: World, local_id: int) -> void:
+	_lobby_panel.visible = false
+	if world == null or world.ctf.winner == -1:
+		_post_panel.visible = false
+		return
+	var ctf := world.ctf
+	var winner_txt := "BERABERE!"
+	if ctf.winner == 0:
+		winner_txt = "MAVİ KAZANDI!"
+	elif ctf.winner == 1:
+		winner_txt = "KIRMIZI KAZANDI!"
+	var score_txt := "%d%% - %d%%" % [int(ctf.koth_progress[0]), int(ctf.koth_progress[1])] if ctf.mode == CtfRules.MODE_KOTH else "%d - %d" % [ctf.score[0], ctf.score[1]]
+	var ferman_txt := ""
+	if world.fighters.has(local_id):
+		var me: Fighter = world.fighters[local_id]
+		if not me.fermans.is_empty():
+			var names: PackedStringArray = []
+			for fid in me.fermans:
+				names.append(String(FermanDefs.get_info(fid).name))
+			ferman_txt = "  ·  Fermanlar: %s" % ", ".join(names)
+	_post_summary_lbl.text = "%s  (%s · %s)%s" % [winner_txt, CtfRules.MODE_NAMES[ctf.mode], score_txt, ferman_txt]
+	_post_summary_lbl.visible = true
+	_post_host_box.visible = false
+	_post_wait_lbl.visible = false
+	_post_solo_box.visible = true
+	_post_panel.visible = true
 
 
 func _build_lobby() -> void:
@@ -185,14 +219,21 @@ func _build_post() -> void:
 	style.set_content_margin_all(10)
 	_post_panel.add_theme_stylebox_override("panel", style)
 	_post_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_post_panel.offset_left = -290
-	_post_panel.offset_right = 290
-	_post_panel.offset_top = -84
+	_post_panel.offset_left = -320
+	_post_panel.offset_right = 320
+	_post_panel.offset_top = -112
 	_post_panel.offset_bottom = -20
 	add_child(_post_panel)
 
 	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
 	_post_panel.add_child(v)
+
+	_post_summary_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_post_summary_lbl.add_theme_font_size_override("font_size", 14)
+	_post_summary_lbl.add_theme_color_override("font_color", Color("#fde047"))
+	_post_summary_lbl.visible = false
+	v.add_child(_post_summary_lbl)
 
 	_post_host_box.add_theme_constant_override("separation", 8)
 	var b1 := Button.new()
@@ -221,6 +262,27 @@ func _build_post() -> void:
 	b4.pressed.connect(func(): leave_requested.emit())
 	_post_host_box.add_child(b4)
 	v.add_child(_post_host_box)
+
+	_post_solo_box.add_theme_constant_override("separation", 8)
+	_post_solo_box.visible = false
+	var sb1 := Button.new()
+	sb1.text = "TEKRAR OYNA (R)"
+	sb1.focus_mode = Control.FOCUS_NONE
+	sb1.modulate = Color("#86efac")
+	sb1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sb1.pressed.connect(func(): solo_rematch_requested.emit())
+	_post_solo_box.add_child(sb1)
+	var sb2 := Button.new()
+	sb2.text = "Sonraki Mod (F10)"
+	sb2.focus_mode = Control.FOCUS_NONE
+	sb2.pressed.connect(func(): solo_next_mode_requested.emit())
+	_post_solo_box.add_child(sb2)
+	var sb3 := Button.new()
+	sb3.text = "Ana Menü"
+	sb3.focus_mode = Control.FOCUS_NONE
+	sb3.pressed.connect(func(): leave_requested.emit())
+	_post_solo_box.add_child(sb3)
+	v.add_child(_post_solo_box)
 
 	_post_wait_lbl.text = "Ev sahibinin rövanşı başlatması bekleniyor..."
 	_post_wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

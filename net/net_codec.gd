@@ -87,6 +87,8 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 			haz.append(["echo_line", h.team, h.a, h.b, h.timer, h.max_timer])
 		elif h.kind == "flame_trail":
 			haz.append(["flame_trail", h.team, h.a, h.b, h.timer, h.max_timer])
+		elif h.kind == "caltrop":
+			haz.append(["caltrop", h.team, h.pos, h.radius, h.timer, h.max_timer])
 
 	var flags_arr: Array = []
 	for fl in w.ctf.flags:
@@ -209,6 +211,8 @@ static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 			w.hazards.append({"kind": "echo_line", "team": int(hr[1]), "a": hr[2], "b": hr[3], "timer": float(hr[4]), "max_timer": float(hr[5])})
 		elif hr[0] == "flame_trail":
 			w.hazards.append({"kind": "flame_trail", "team": int(hr[1]), "a": hr[2], "b": hr[3], "timer": float(hr[4]), "max_timer": float(hr[5])})
+		elif hr[0] == "caltrop":
+			w.hazards.append({"kind": "caltrop", "team": int(hr[1]), "pos": hr[2], "radius": float(hr[3]), "timer": float(hr[4]), "max_timer": float(hr[5])})
 
 	var c: Array = snap.get("ctf", [])
 	if c.size() >= 7:

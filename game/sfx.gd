@@ -22,6 +22,7 @@ const ATTACK_SOUNDS := {
 	&"combo": "swing_blade", &"lunge": "swing_blade", &"crescent": "swing_blade", &"echo": "swing_blade",
 	&"swing": "swing_chain", &"hook": "hook_throw", &"whirl": "swing_chain", &"anchor": "hook_throw",
 	&"rock": "throw_rock", &"wall": "wall_raise", &"fissure": "wall_raise", &"orbit": "wall_raise",
+	&"arrow": "throw_rock", &"volley": "throw_rock", &"vault": "dash", &"caltrop": "wall_raise",
 }
 ## Bayrak olayları kimin nerede olduğundan bağımsız duyulur (konumsuz, tam ses).
 const GLOBAL_SOUNDS := ["flag_pickup", "flag_drop", "flag_return", "flag_capture", "match_end"]
@@ -131,7 +132,11 @@ func consume_events(world: World) -> void:
 			"dash":
 				var d: Fighter = world.fighters.get(e.target)
 				if d != null:
-					play("dash", d.center())
+					play("dash", d.center(), 1.18 if d.has_ferman(&"flame_dash") else 1.0, 2.0 if d.has_ferman(&"flame_dash") else 0.0)
+			"ferman_offer":
+				play("flag_return", Vector2.ZERO, 1.38, 1.0)
+			"zone_move":
+				play("flag_pickup", Vector2.ZERO, 1.22, -1.0)
 			"pickup":
 				play("flag_pickup", Vector2.ZERO)
 			"drop":
@@ -142,3 +147,7 @@ func consume_events(world: World) -> void:
 				play("flag_capture", Vector2.ZERO)
 			"match_end":
 				play("match_end", Vector2.ZERO)
+
+
+func play_ferman_pick() -> void:
+	play("flag_capture", Vector2.ZERO, 1.32, -1.0)

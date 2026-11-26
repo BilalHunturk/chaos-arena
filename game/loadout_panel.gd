@@ -5,7 +5,7 @@ extends CanvasLayer
 
 signal loadout_applied(char_id: StringName, slot1: StringName, slot2: StringName)
 
-const CHAR_NAMES := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı"}
+const CHAR_NAMES := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı", &"archer": "Kemankeş"}
 
 var _root := Control.new()
 var _panel := PanelContainer.new()
