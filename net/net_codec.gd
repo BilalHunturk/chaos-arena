@@ -60,6 +60,7 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 			f.attack_cd, f.special_cd, f.special2_cd, f.hitstop, f.slow_timer, f.bleed_time,
 			f.lunging, f.lunge_timer, f.whirl_timer, f.tether_timer, f.tether_pos, f.tether_radius,
 			f.orbit_timer, f.orbit_angle, f.slamming, f.echo_timer, f.pull_timer, String(f.pull_kind),
+			f.fermans.map(func(x): return String(x)),
 		])
 
 	var projs: Array = []
@@ -84,6 +85,8 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 			haz.append(["fissure", h.team, h.pos, h.dir, h.height])
 		elif h.kind == "echo_line":
 			haz.append(["echo_line", h.team, h.a, h.b, h.timer, h.max_timer])
+		elif h.kind == "flame_trail":
+			haz.append(["flame_trail", h.team, h.a, h.b, h.timer, h.max_timer])
 
 	var flags_arr: Array = []
 	for fl in w.ctf.flags:
@@ -99,7 +102,11 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 		"b": barrs,
 		"k": pks,
 		"h": haz,
-		"ctf": [w.ctf.score.duplicate(), w.ctf.time_left, w.ctf.half, w.ctf.sides_swapped, w.ctf.overtime, w.ctf.winner, flags_arr],
+		"ctf": [
+			w.ctf.score.duplicate(), w.ctf.time_left, w.ctf.half, w.ctf.sides_swapped,
+			w.ctf.overtime, w.ctf.winner, flags_arr,
+			w.ctf.mode, w.ctf.zone_pos, w.ctf.zone_owner, w.ctf.zone_timer, w.ctf.koth_progress.duplicate(),
+		],
 		"st": w.stats.duplicate(true),
 		"ev": events.duplicate(true),
 	}
@@ -163,6 +170,10 @@ static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 		f.echo_timer = float(row[42])
 		f.pull_timer = float(row[43])
 		f.pull_kind = StringName(row[44])
+		if row.size() > 45:
+			f.fermans.clear()
+			for fm in row[45]:
+				f.fermans.append(StringName(fm))
 	for id in w.fighters.keys():
 		if not seen.has(id):
 			w.fighters.erase(id)
@@ -196,6 +207,8 @@ static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 			w.hazards.append({"kind": "fissure", "team": int(hr[1]), "pos": hr[2], "dir": float(hr[3]), "height": float(hr[4])})
 		elif hr[0] == "echo_line":
 			w.hazards.append({"kind": "echo_line", "team": int(hr[1]), "a": hr[2], "b": hr[3], "timer": float(hr[4]), "max_timer": float(hr[5])})
+		elif hr[0] == "flame_trail":
+			w.hazards.append({"kind": "flame_trail", "team": int(hr[1]), "a": hr[2], "b": hr[3], "timer": float(hr[4]), "max_timer": float(hr[5])})
 
 	var c: Array = snap.get("ctf", [])
 	if c.size() >= 7:
@@ -212,6 +225,12 @@ static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 			w.ctf.flags[i].pos = fls[i][2]
 			w.ctf.flags[i].carrier_id = int(fls[i][3])
 			w.ctf.flags[i].drop_timer = float(fls[i][4])
+		if c.size() >= 12:
+			w.ctf.mode = int(c[7])
+			w.ctf.zone_pos = c[8]
+			w.ctf.zone_owner = int(c[9])
+			w.ctf.zone_timer = float(c[10])
+			w.ctf.koth_progress = [float(c[11][0]), float(c[11][1])]
 
 	var st = snap.get("st", {})
 	if st is Dictionary:

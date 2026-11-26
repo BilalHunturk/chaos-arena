@@ -140,6 +140,28 @@ func request_map(map_idx: int) -> void:
 		transport.send_to(1, {"t": "map", "i": idx})
 
 
+func request_mode(mode_idx: int) -> void:
+	if not is_host() and room.host_id != local_id:
+		return
+	var idx := clampi(mode_idx, CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
+	if is_host():
+		room.mode_index = idx
+		if room.state == NetRoom.STATE_LOBBY:
+			_build_server_world(true)
+		_broadcast_room()
+	else:
+		transport.send_to(1, {"t": "mode", "i": idx})
+
+
+func request_pick_ferman(ferman_id: StringName) -> void:
+	if is_host():
+		var me: Fighter = world.fighters.get(local_id) if world != null else null
+		if me != null:
+			me.add_ferman(ferman_id)
+	elif transport.is_connected_client():
+		transport.send_to(1, {"t": "ferman", "f": String(ferman_id)})
+
+
 func request_start_match() -> void:
 	if is_host():
 		_start_match_on_server()
@@ -292,7 +314,7 @@ func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
 			_srv_acks[from_id] = 0
 			_spawn_fighter_from_room(from_id)
 			_broadcast_room()
-			transport.send_to(from_id, {"t": "world_init", "map": room.map_index, "state": room.state})
+			transport.send_to(from_id, {"t": "world_init", "map": room.map_index, "mode": room.mode_index, "state": room.state})
 			transport.send_to(from_id, NetCodec.pack_world(world, [], _srv_acks))
 		"team":
 			if room.set_team(from_id, int(msg.get("team", 0))):
@@ -305,6 +327,13 @@ func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
 		"map":
 			if from_id == room.host_id:
 				request_map(int(msg.get("i", 0)))
+		"mode":
+			if from_id == room.host_id:
+				request_mode(int(msg.get("i", 0)))
+		"ferman":
+			var f: Fighter = world.fighters.get(from_id) if world != null else null
+			if f != null:
+				f.add_ferman(StringName(msg.get("f", "")))
 		"start":
 			if from_id == room.host_id:
 				_start_match_on_server()
@@ -340,9 +369,11 @@ func _handle_client_packet(t: String, msg: Dictionary) -> void:
 			room_updated.emit(room)
 		"world_init":
 			var map_idx := clampi(int(msg.get("map", 0)), 0, MAPS.size() - 1)
+			var mode_idx := clampi(int(msg.get("mode", room.mode_index)), CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
 			room.map_index = map_idx
+			room.mode_index = mode_idx
 			room.state = int(msg.get("state", room.state))
-			world = World.new(MapData.load_file(MAPS[map_idx]))
+			world = World.new(MapData.load_file(MAPS[map_idx]), mode_idx)
 			_cli_pending.clear()
 			world_rebuilt.emit(world, local_id)
 			room_updated.emit(room)
@@ -367,14 +398,14 @@ func _handle_client_packet(t: String, msg: Dictionary) -> void:
 
 func _build_server_world(lobby_mode: bool) -> void:
 	var map := MapData.load_file(MAPS[clampi(room.map_index, 0, MAPS.size() - 1)])
-	world = World.new(map)
+	world = World.new(map, room.mode_index)
 	room.state = NetRoom.STATE_LOBBY if lobby_mode else NetRoom.STATE_MATCH
 	var ids := room.players.keys()
 	ids.sort()
 	for id in ids:
 		_spawn_fighter_from_room(id)
 	_srv_events_acc.clear()
-	transport.broadcast({"t": "world_init", "map": room.map_index, "state": room.state})
+	transport.broadcast({"t": "world_init", "map": room.map_index, "mode": room.mode_index, "state": room.state})
 	transport.broadcast(NetCodec.pack_world(world, [], _srv_acks))
 	world_rebuilt.emit(world, local_id)
 

@@ -15,6 +15,7 @@ var code := ""
 var host_id := -1
 var state := STATE_LOBBY
 var map_index := 0
+var mode_index := 0  ## 0: Bayrak Kapma, 1: Sancak Topu, 2: Surları Tut
 var players := {}  ## peer_id -> {id, name, team, char_id, slot1, slot2}
 var session_wins := {}  ## peer_id -> int (odadaki toplam galibiyet)
 
@@ -150,7 +151,7 @@ func to_dict() -> Dictionary:
 		list.append([p.id, p.name, p.team, String(p.char_id), String(p.slot1), String(p.slot2), int(session_wins.get(id, 0))])
 	return {
 		"code": code, "host_id": host_id, "state": state,
-		"map_index": map_index, "players": list,
+		"map_index": map_index, "mode_index": mode_index, "players": list,
 	}
 
 
@@ -159,6 +160,7 @@ func apply_dict(d: Dictionary) -> void:
 	host_id = int(d.get("host_id", -1))
 	state = int(d.get("state", STATE_LOBBY))
 	map_index = int(d.get("map_index", 0))
+	mode_index = int(d.get("mode_index", 0))
 	players.clear()
 	session_wins.clear()
 	for row in d.get("players", []):

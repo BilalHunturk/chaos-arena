@@ -26,11 +26,13 @@ var loadout_panel: LoadoutPanel
 var menu_ui: MenuUi
 var lobby_ui: LobbyUi
 var touch_controls: TouchControls
+var ferman_ui: FermanUi
 var sfx: Sfx
 var camera: Camera2D
 var player_char: StringName = &"chain"
 var local_id := PLAYER_ID
 var map_index := 0
+var mode_index := CtfRules.MODE_CTF
 var dummy_mode := 0
 var dedicated_mode := false
 var demo_attacks := 0
@@ -119,6 +121,7 @@ func _ready() -> void:
 	lobby_ui = LobbyUi.new()
 	lobby_ui.team_picked.connect(func(t: int): net.request_team(t))
 	lobby_ui.map_picked.connect(func(i: int): net.request_map(i))
+	lobby_ui.mode_picked.connect(func(i: int): net.request_mode(i))
 	lobby_ui.loadout_requested.connect(func(): loadout_panel.toggle())
 	lobby_ui.start_requested.connect(func(): net.request_start_match())
 	lobby_ui.rematch_requested.connect(func(): net.request_start_match())
@@ -135,6 +138,10 @@ func _ready() -> void:
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
+
+	ferman_ui = FermanUi.new()
+	ferman_ui.ferman_chosen.connect(_on_ferman_chosen)
+	add_child(ferman_ui)
 
 	_new_offline_match()
 	if cli_host:
@@ -236,7 +243,9 @@ func _on_net_disconnected(reason: String) -> void:
 
 func _new_offline_match() -> void:
 	var map := MapData.load_file(MAPS[map_index % MAPS.size()])
-	world = World.new(map)
+	world = World.new(map, mode_index)
+	if ferman_ui:
+		ferman_ui.hide_offer()
 	var lo: Array[StringName] = loadout_panel.loadout_for(player_char) if loadout_panel else CharacterDefs.default_loadout(player_char)
 	world.add_fighter(PLAYER_ID, PLAYER_TEAM, player_char, lo)
 	for id in DUMMIES:
@@ -289,6 +298,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_new_offline_match()
 			var mname: String = world.map.map_name if world.map.map_name != "" else String(MAPS[map_index]).get_file().get_basename()
 			hud.notify("Harita: %s" % mname, Color("#fde68a"))
+		elif event.physical_keycode == KEY_F10:
+			mode_index = (mode_index + 1) % CtfRules.MODE_NAMES.size()
+			_new_offline_match()
+			hud.notify("Mod: %s" % CtfRules.MODE_NAMES[mode_index], Color("#fde047"))
+		elif event.physical_keycode == KEY_F11:
+			_offer_ferman_to_local()
 		elif event.physical_keycode == KEY_F8:
 			if world.ctf.halftime_enabled and not world.ctf.sides_swapped:
 				world.ctf.time_left = minf(world.ctf.time_left, Tuning.MATCH_TIME * 0.5)
@@ -310,6 +325,24 @@ func _unhandled_input(event: InputEvent) -> void:
 		loadout_panel.set_character(cid)
 		tuning_panel.follow_character(cid)
 		net.request_loadout(cid, lo[0], lo[1])
+
+
+func _offer_ferman_to_local() -> void:
+	if ferman_ui == null or world == null or not world.fighters.has(local_id):
+		return
+	var me: Fighter = world.fighters[local_id]
+	var choices := FermanDefs.draw_choices(me.fermans, world.tick + local_id * 97, 3)
+	if not choices.is_empty():
+		ferman_ui.offer(choices)
+
+
+func _on_ferman_chosen(ferman_id: StringName) -> void:
+	var info := FermanDefs.get_info(ferman_id)
+	if net.is_networked():
+		net.request_pick_ferman(ferman_id)
+	elif world != null and world.fighters.has(local_id):
+		(world.fighters[local_id] as Fighter).add_ferman(ferman_id)
+	hud.notify("Ferman alındı: %s!" % info.name, Color(String(info.color)))
 
 
 func _on_loadout_applied(char_id: StringName, slot1: StringName, slot2: StringName) -> void:
@@ -398,6 +431,8 @@ func _physics_process(_delta: float) -> void:
 	for ev in events:
 		if ev.type == "halftime":
 			swapped = true
+		elif ev.type == "ferman_offer":
+			_offer_ferman_to_local()
 	hud.consume_events()
 	sfx.consume_events(world)
 	interp.capture(world)

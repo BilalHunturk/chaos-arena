@@ -20,9 +20,9 @@ var next_entity_id := 1
 var _spawn_counter := [0, 0]
 
 
-func _init(p_map: MapData) -> void:
+func _init(p_map: MapData, p_mode := CtfRules.MODE_CTF) -> void:
 	map = p_map
-	ctf = CtfRules.new(p_map)
+	ctf = CtfRules.new(p_map, p_mode)
 	_init_barricades()
 	_init_pickups()
 
@@ -97,6 +97,12 @@ func step(inputs: Dictionary) -> void:
 			events.append({"type": "slingshot", "target": f.id, "pos": f.center()})
 		if f.just_slammed:
 			Combat.spawn_fissure_waves(self, f)
+		if f.just_flame_dash:
+			hazards.append({
+				"id": new_entity_id(), "kind": "flame_trail", "owner_id": f.id, "team": f.team,
+				"a": f.dash_start_pos, "b": f.center(), "timer": 1.6, "max_timer": 1.6,
+				"tick": 0.0, "damage": 8,
+			})
 
 	# 2) saldırı / yetenek
 	for id in ids:
@@ -188,13 +194,29 @@ func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2, k
 			target.on_perfect_dodge()
 			events.append({"type": "perfect_dodge", "target": target.id, "source": src_id, "pos": target.center()})
 		return
-	if not bleed and source != null and source.buff_timer > 0.0:
-		amount = int(round(float(amount) * Tuning.BUFF_DMG_MULT))
+	if not bleed and source != null:
+		var mult := 1.0
+		if source.buff_timer > 0.0:
+			mult *= Tuning.BUFF_DMG_MULT
+		if source.has_ferman(&"heavy_impact") and MELEE_KINDS.has(kind):
+			mult *= 1.2
+		if source.has_ferman(&"berserk") and source.hp <= int(float(source.max_hp()) * 0.4):
+			mult *= 1.35
+		if mult != 1.0:
+			amount = int(round(float(amount) * mult))
 	target.hp = maxi(target.hp - amount, 0)
 	var pos := hit_pos if hit_pos != Vector2.INF else target.center()
 	events.append({"type": "hit", "target": target.id, "source": src_id, "amount": amount, "pos": pos, "kind": kind, "heavy": heavy, "dir": dir})
 	if not bleed:
-		target.slow_timer = Tuning.HIT_SLOW_TIME
+		if source != null and source.has_ferman(&"frost_edge"):
+			target.slow_timer = maxf(target.slow_timer, 0.6)
+			target.slow_mult = 0.55
+		else:
+			target.slow_timer = maxf(target.slow_timer, Tuning.HIT_SLOW_TIME)
+			target.slow_mult = Tuning.HIT_SLOW_MULT
+		if source != null and source.alive and source.has_ferman(&"vampiric") and MELEE_KINDS.has(kind):
+			var heal := maxi(1, int(round(float(amount) * 0.3)))
+			source.hp = mini(source.hp + heal, source.max_hp())
 		var stop := Tuning.HITSTOP_HEAVY if heavy else Tuning.HITSTOP_LIGHT
 		target.hitstop = maxf(target.hitstop, stop)
 		if source != null and MELEE_KINDS.has(kind):

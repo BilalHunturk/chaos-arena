@@ -41,10 +41,14 @@ var perfect_dodge_lock := 0.0  ## aynı dash içinde birden çok mükemmel kaç�
 var hit_refill_lock := 0.0  ## Kılıççı: > 0 iken isabetle dash yenilemesi yok (son yenilemeden beri bir dash beklemesi geçmedi)
 var invuln := 0.0
 
-var carrying := -1  ## taşınan bayrağın takımı, yoksa -1
+var carrying := -1  ## taşınan bayrağın takımı, yoksa -1 (2: Altın Sancak)
 var stealthed := false  ## pusu çalısında (*) gizli mi
 var portal_cd := 0.0  ## geçit (portal) tekrar kullanım beklemesi
 var buff_timer := 0.0  ## Kaos Rünü (!) kalan süre (+%25 hız & hasar)
+var fermans: Array[StringName] = []  ## bu maçta seçilmiş Ferman Kartları
+var slow_mult := Tuning.HIT_SLOW_MULT  ## aktif yavaşlatma çarpanı (Ayaz Darbesi daha güçlü)
+var dash_start_pos := Vector2.ZERO
+var just_flame_dash := false  ## Alev İzi fermanı: dash bittiğinde alev hattı bırakır
 
 var attack_cd := 0.0
 var special_cd := 0.0   ## Yuva 1 bekleme süresi
@@ -137,7 +141,7 @@ func spawn_at(p: Vector2, p_facing := 0) -> void:
 	pos = p
 	vel = Vector2.ZERO
 	facing = p_facing if p_facing != 0 else (1 if team == 0 else -1)
-	hp = def.hp
+	hp = max_hp()
 	alive = true
 	respawn_timer = 0.0
 	invuln = Tuning.SPAWN_INVULN
@@ -146,19 +150,21 @@ func spawn_at(p: Vector2, p_facing := 0) -> void:
 	drop_timer = 0.0
 	coyote = 0.0
 	hit_refill_lock = 0.0
-	dash_charges = Tuning.DASH_CHARGES
+	dash_charges = max_dash_charges()
 	dash_cd = 0.0
 	dash_timer = 0.0
 	dash_used_in_air = false
 	dash_strike_ready = 0.0
 	perfect_dodge_lock = 0.0
 	just_slingshot = false
+	just_flame_dash = false
 	pull_timer = 0.0
 	pull_kind = &""
 	pull_source_id = -1
 	hitstop = 0.0
 	clear_bleed()
 	slow_timer = 0.0
+	slow_mult = Tuning.HIT_SLOW_MULT
 	carrying = -1
 	stealthed = false
 	portal_cd = 0.0
@@ -210,9 +216,36 @@ func clear_bleed() -> void:
 	bleed_source = -1
 
 
+func has_ferman(id: StringName) -> bool:
+	return fermans.has(id)
+
+
+func add_ferman(id: StringName) -> bool:
+	if fermans.has(id) or not FermanDefs.IDS.has(id):
+		return false
+	fermans.append(id)
+	if id == &"iron_body" and alive:
+		hp = mini(hp + 30, max_hp())
+	elif id == &"double_dash":
+		dash_charges = mini(dash_charges + 1, max_dash_charges())
+	return true
+
+
+func max_hp() -> int:
+	return int(def.hp) + (30 if has_ferman(&"iron_body") else 0)
+
+
+func max_dash_charges() -> int:
+	return Tuning.DASH_CHARGES + (1 if has_ferman(&"double_dash") else 0)
+
+
+func cd_mult() -> float:
+	return 0.7 if has_ferman(&"quick_cd") else 1.0
+
+
 ## Tüm dash haklarını doldurur.
 func refill_dash() -> void:
-	dash_charges = Tuning.DASH_CHARGES
+	dash_charges = max_dash_charges()
 	dash_cd = 0.0
 	dash_used_in_air = false
 
@@ -230,12 +263,12 @@ func try_hit_refill() -> bool:
 func on_perfect_dodge() -> void:
 	perfect_dodge_lock = Tuning.DASH_TIME + 0.05
 	var refund := _dash_recharge_time() * Tuning.PERFECT_DODGE_CD_REFUND
-	if dash_charges < Tuning.DASH_CHARGES:
+	if dash_charges < max_dash_charges():
 		dash_cd -= refund
 		if dash_cd <= 0.0:
 			dash_charges += 1
-			dash_cd = 0.0 if dash_charges >= Tuning.DASH_CHARGES else _dash_recharge_time() + dash_cd
-			if dash_charges >= Tuning.DASH_CHARGES:
+			dash_cd = 0.0 if dash_charges >= max_dash_charges() else _dash_recharge_time() + dash_cd
+			if dash_charges >= max_dash_charges():
 				dash_used_in_air = false
 
 
@@ -266,11 +299,13 @@ func run_speed() -> float:
 	if carrying >= 0:
 		s *= Tuning.CARRIER_SPEED_MULT
 	if slow_timer > 0.0:
-		s *= Tuning.HIT_SLOW_MULT
+		s *= slow_mult
 	if whirl_timer > 0.0:
 		s *= float(def.get("whirl_move_mult", 0.88))
 	if buff_timer > 0.0:
 		s *= Tuning.BUFF_SPEED_MULT
+	if has_ferman(&"berserk") and hp <= int(float(max_hp()) * 0.4):
+		s *= 1.35
 	return s
 
 
@@ -278,6 +313,7 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 	just_dashed = false
 	just_slingshot = false
 	just_slammed = false
+	just_flame_dash = false
 	if not alive:
 		return
 	if hitstop > 0.0:
@@ -308,12 +344,12 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		coyote -= dt
 		if coyote <= 0.0 and not on_floor and jumps_left == Tuning.MAX_JUMPS:
 			jumps_left = Tuning.MAX_JUMPS - 1
-	if dash_charges < Tuning.DASH_CHARGES:
+	if dash_charges < max_dash_charges():
 		dash_cd -= dt
 		if dash_cd <= 0.0:
 			dash_charges += 1
-			dash_cd = dash_cd + _dash_recharge_time() if dash_charges < Tuning.DASH_CHARGES else 0.0
-			if dash_charges >= Tuning.DASH_CHARGES:
+			dash_cd = dash_cd + _dash_recharge_time() if dash_charges < max_dash_charges() else 0.0
+			if dash_charges >= max_dash_charges():
 				dash_used_in_air = false
 	# Havada dash kullanıldıysa yere inince tüm haklar dolar. Bayrak taşıyıcıda yok.
 	if carrying < 0 and dash_used_in_air and on_floor and since_dash >= Tuning.DASH_LAND_REFILL_MIN:
@@ -386,6 +422,8 @@ func step_movement(input: InputFrame, map: MapData, blockers: Array[Rect2], dt: 
 		if dash_timer <= 0.0:
 			vel *= Tuning.DASH_END_SPEED_MULT
 			dash_strike_ready = Tuning.DASH_STRIKE_WINDOW
+			if has_ferman(&"flame_dash"):
+				just_flame_dash = true
 	else:
 		var accel := Tuning.GROUND_ACCEL if on_floor else Tuning.AIR_ACCEL
 		var jump_in := input.jump
@@ -471,8 +509,9 @@ func _start_dash(move: Vector2) -> void:
 		var a := snappedf(move.angle(), PI / 4.0)
 		dash_dir = Vector2.from_angle(a)
 	dash_timer = Tuning.DASH_TIME
+	dash_start_pos = center()
 	dash_strike_ready = 0.0
-	if dash_charges >= Tuning.DASH_CHARGES:
+	if dash_charges >= max_dash_charges():
 		dash_cd = _dash_recharge_time()
 	dash_charges -= 1
 	since_dash = 0.0

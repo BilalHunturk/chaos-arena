@@ -5,6 +5,7 @@ extends CanvasLayer
 
 signal team_picked(team: int)
 signal map_picked(map_idx: int)
+signal mode_picked(mode_idx: int)
 signal loadout_requested()
 signal start_requested()
 signal rematch_requested()
@@ -21,6 +22,7 @@ var _code_label := Label.new()
 var _blue_list := Label.new()
 var _red_list := Label.new()
 var _map_opt := OptionButton.new()
+var _mode_opt := OptionButton.new()
 var _start_btn := Button.new()
 var _host_controls := HBoxContainer.new()
 var _post_host_box := HBoxContainer.new()
@@ -69,6 +71,8 @@ func sync(room: NetRoom, local_id: int, is_networked: bool) -> void:
 
 	if _map_opt.selected != room.map_index and room.map_index >= 0 and room.map_index < _map_opt.item_count:
 		_map_opt.select(room.map_index)
+	if _mode_opt.selected != room.mode_index and room.mode_index >= 0 and room.mode_index < _mode_opt.item_count:
+		_mode_opt.select(room.mode_index)
 	_host_controls.visible = is_host
 	_post_host_box.visible = is_host
 	_post_wait_lbl.visible = not is_host
@@ -145,15 +149,20 @@ func _build_lobby() -> void:
 	act.add_child(lo_btn)
 	v.add_child(act)
 
-	# Ev sahibi kontrolleri: Harita seçimi + Maçı Başlat
+	# Ev sahibi kontrolleri: Mod + Harita seçimi + Maçı Başlat
 	_host_controls.add_theme_constant_override("separation", 6)
+	_mode_opt.focus_mode = Control.FOCUS_NONE
+	for mn in CtfRules.MODE_NAMES:
+		_mode_opt.add_item(mn)
+	_mode_opt.item_selected.connect(func(i: int): mode_picked.emit(i))
+	_host_controls.add_child(_mode_opt)
 	_map_opt.focus_mode = Control.FOCUS_NONE
 	_map_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for lbl in MAP_LABELS:
 		_map_opt.add_item(lbl)
 	_map_opt.item_selected.connect(func(i: int): map_picked.emit(i))
 	_host_controls.add_child(_map_opt)
-	_start_btn.text = "MAÇI BAŞLAT"
+	_start_btn.text = "BAŞLAT"
 	_start_btn.focus_mode = Control.FOCUS_NONE
 	_start_btn.modulate = Color("#86efac")
 	_start_btn.pressed.connect(func(): start_requested.emit())

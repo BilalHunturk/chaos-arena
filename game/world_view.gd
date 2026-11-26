@@ -651,6 +651,7 @@ func _draw() -> void:
 	_draw_tiles()
 	_draw_barricades()
 	_draw_portals_and_pickups()
+	_draw_koth_zone()
 	_draw_bases()
 	_draw_walls()
 	_draw_carrier_glow()
@@ -666,11 +667,25 @@ func _draw_carrier_glow() -> void:
 		if not f.alive or f.carrying == -1:
 			continue
 		var c := _interp.pos_of("f%d" % id, alpha) - Vector2(0, f.size().y * 0.5)
-		var col := Palette.TEAM_SCARF[f.carrying]
+		var col := Color("#facc15") if f.carrying == CtfRules.NEUTRAL_FLAG else Palette.TEAM_SCARF[clampi(f.carrying, 0, 1)]
 		var r := f.size().y * 0.75
 		for i in 3:
 			col.a = (0.10 + 0.08 * pulse) * (3 - i) / 3.0
 			draw_circle(c, r * (0.7 + 0.25 * i + 0.08 * pulse), col)
+
+
+## Surları Tut (KOTH) hakimiyet bölgesi: yer çemberi, ışık sütunu ve sahiplik rengi.
+func _draw_koth_zone() -> void:
+	if _world.ctf.mode != CtfRules.MODE_KOTH:
+		return
+	var zc: Vector2 = _world.ctf.zone_pos - Vector2(0, 36.0)
+	var r: float = _world.ctf.zone_radius
+	var own: int = _world.ctf.zone_owner
+	var col := Color("#fde047") if own == -1 else (Color("#3b82f6") if own == 0 else (Color("#ef4444") if own == 1 else Color("#fb923c")))
+	var pulse := 0.5 + 0.5 * sin(_time * (10.0 if own == 2 else 4.0))
+	draw_circle(zc, r, Color(col, 0.12 + 0.08 * pulse))
+	draw_arc(zc, r, 0.0, TAU, 48, Color(col, 0.85), 3.5)
+	draw_arc(zc, r - 8.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(_world.ctf.zone_timer / CtfRules.KOTH_ROTATE_TIME, 0.0, 1.0), 40, Color(1, 1, 1, 0.55), 2.0)
 
 
 func _draw_tiles() -> void:
@@ -876,15 +891,18 @@ func _draw_flags() -> void:
 	for flag in _world.ctf.flags:
 		var p := _interp.pos_of("flag%d" % flag.team, alpha)
 		var top := p - Vector2(0, 48)
+		var is_gold := flag.team == CtfRules.NEUTRAL_FLAG
+		var fill_c := Color("#facc15") if is_gold else Palette.TEAM_ACCENT[flag.team]
+		var edge_c := Color("#fef08a") if is_gold else Palette.TEAM_BODY[flag.team]
 		draw_line(p, top, Palette.GROUND_LINE, 3.0)
 		var cloth := PackedVector2Array([top, top + Vector2(26, 8), top + Vector2(0, 16)])
-		draw_colored_polygon(cloth, Palette.TEAM_ACCENT[flag.team])
-		draw_polyline(PackedVector2Array([cloth[0], cloth[1], cloth[2], cloth[0]]), Palette.TEAM_BODY[flag.team], 2.0)
-		if flag.state == FlagState.DROPPED:  # üsse dönüş geri sayımı: halka saat yönünde boşalır
+		draw_colored_polygon(cloth, fill_c)
+		draw_polyline(PackedVector2Array([cloth[0], cloth[1], cloth[2], cloth[0]]), edge_c, 2.0)
+		if flag.state == FlagState.DROPPED:
 			var left := clampf(flag.drop_timer / maxf(Tuning.FLAG_RETURN_TIME, 0.001), 0.0, 1.0)
 			var ring_c := p - Vector2(0, 24)
 			draw_arc(ring_c, 26.0, 0.0, TAU, 32, Color(0, 0, 0, 0.35), 5.0)
-			draw_arc(ring_c, 26.0, -PI * 0.5, -PI * 0.5 + TAU * left, 32, Palette.TEAM_SCARF[flag.team], 4.0)
+			draw_arc(ring_c, 26.0, -PI * 0.5, -PI * 0.5 + TAU * left, 32, fill_c, 4.0)
 
 
 func _draw_projectiles() -> void:
@@ -1244,6 +1262,12 @@ func _draw_ability_fx() -> void:
 			var col := Palette.TEAM_SCARF[team]
 			_fx.draw_line(a, b, Color(col, 0.35 + 0.55 * prog), 4.0 + 6.0 * prog)
 			_fx.draw_line(a, b, Color(Palette.FLASH, 0.65 + 0.35 * prog), 1.5 + 2.5 * prog)
+		elif h.kind == "flame_trail":
+			var a: Vector2 = h.a
+			var b: Vector2 = h.b
+			var k := clampf(float(h.timer) / maxf(float(h.max_timer), 0.001), 0.0, 1.0)
+			_fx.draw_line(a, b, Color("#f97316", 0.75 * k), 14.0 * k)
+			_fx.draw_line(a, b, Color("#fef08a", 0.9 * k), 5.0 * k)
 
 	# Genişleyen etki halkaları (Clash, Perfect Dodge, Patlama, Deflect)
 	for rg in _rings:

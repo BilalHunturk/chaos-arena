@@ -69,6 +69,8 @@ func notify(text: String, color := Palette.HUD_TEXT) -> void:
 
 
 func _team_color(team: int) -> Color:
+	if team == CtfRules.NEUTRAL_FLAG:
+		return Color("#facc15")
 	return BLUE if team == 0 else RED
 
 
@@ -83,15 +85,20 @@ func consume_events() -> void:
 	for e in _world.events:
 		match e.type:
 			"pickup":
-				notify("%s bayrak alındı%s" % [TEAM_NAMES[e.team], _who(e.source)], _team_color(e.team))
+				var who_f := "ALTIN SANCAK" if e.team == CtfRules.NEUTRAL_FLAG else "%s bayrak" % TEAM_NAMES[e.team]
+				notify("%s alındı%s" % [who_f, _who(e.source)], _team_color(e.team))
 			"drop":
-				notify("%s bayrak düştü" % TEAM_NAMES[e.team], _team_color(e.team))
+				var who_d := "ALTIN SANCAK" if e.team == CtfRules.NEUTRAL_FLAG else "%s bayrak" % TEAM_NAMES[e.team]
+				notify("%s düştü" % who_d, _team_color(e.team))
 			"return":
 				var src: int = e.get("source", -1)
-				var how := "geri getirildi" if src != -1 else "üssüne döndü"
-				notify("%s bayrak %s%s" % [TEAM_NAMES[e.team], how, _who(src)], _team_color(e.team))
+				var how := "geri getirildi" if src != -1 else "yerine döndü"
+				var who_r := "ALTIN SANCAK" if e.team == CtfRules.NEUTRAL_FLAG else "%s bayrak" % TEAM_NAMES[e.team]
+				notify("%s %s%s" % [who_r, how, _who(src)], _team_color(e.team))
 			"capture":
 				notify("%s SAYI YAPTI!%s" % [TEAM_NAMES[e.team], _who(e.source)], _team_color(e.team))
+			"zone_move":
+				notify("HAKİMİYET BÖLGESİ YER DEĞİŞTİRDİ!", Color("#fde047"))
 			"halftime":
 				notify("DEVRE ARASI! TARAFLAR DEĞİŞTİ — 2. YARI", Color("#fbbf24"))
 
@@ -123,13 +130,18 @@ func _draw_hud() -> void:
 	var top_w := 390.0 if has_halves else 340.0
 	var top_h := 112.0 if ctf.overtime else (98.0 if has_halves else 80.0)
 	_panel(Rect2(vp.x * 0.5 - top_w * 0.5, 8.0, top_w, top_h))
-	_text(Vector2(0, 38), "MAVİ %d – %d KIRMIZI" % [ctf.score[0], ctf.score[1]], 28, Palette.HUD_TEXT, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+	var score_txt := "MAVİ %d%% – %d%% KIRMIZI" % [ctf.score[0], ctf.score[1]] if ctf.mode == CtfRules.MODE_KOTH else "MAVİ %d – %d KIRMIZI" % [ctf.score[0], ctf.score[1]]
+	_text(Vector2(0, 38), score_txt, 28, Palette.HUD_TEXT, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var secs := ceili(maxf(ctf.time_left, 0.0))
 	var clock := "%d:%02d" % [floori(secs / 60.0), secs % 60]
-	var clock_line := "ANTRENMAN LOBİSİ" if _in_lobby else (("%d. YARI  ·  %s" % [ctf.half, clock]) if has_halves else clock)
-	_text(Vector2(0, 64), clock_line, 21, Color("#86efac") if _in_lobby else Palette.HUD_TEXT_DIM, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+	var mode_tag: String = CtfRules.MODE_NAMES[clampi(ctf.mode, 0, CtfRules.MODE_NAMES.size() - 1)]
+	var clock_line := "ANTRENMAN LOBİSİ · %s" % mode_tag if _in_lobby else (("%d. YARI · %s" % [ctf.half, clock]) if has_halves else ("%s · %s" % [mode_tag, clock]))
+	_text(Vector2(0, 64), clock_line, 20, Color("#86efac") if _in_lobby else Palette.HUD_TEXT_DIM, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	if ctf.overtime:
 		_text(Vector2(0, 96), "UZATMA: İLK SAYI KAZANIR", 18, Color("#fbbf24"), vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+	elif ctf.mode == CtfRules.MODE_KOTH:
+		var ztxt := "BÖLGE BOŞ" if ctf.zone_owner == -1 else ("ÇEKİŞME!" if ctf.zone_owner == 2 else ("%s TUTUYOR" % TEAM_NAMES[ctf.zone_owner]))
+		_text(Vector2(0, 88), "%s  ·  Sonraki konum: %d sn" % [ztxt, ceili(ctf.zone_timer)], 13, Color("#fde68a"), vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	elif has_halves:
 		var z0 := ctf.zone_of(0)
 		var z1 := ctf.zone_of(1)
@@ -137,7 +149,9 @@ func _draw_hud() -> void:
 			_text(Vector2(0, 88), "MAVİ: %s  ·  KIRMIZI: %s" % [z0, z1], 13, Color("#fde68a"), vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var icon_dx := top_w * 0.5 + 34.0
 	for flag in ctf.flags:
-		_draw_flag_status(flag, Vector2(vp.x * 0.5 + (-icon_dx if flag.team == 0 else icon_dx), 48.0))
+		var fx := vp.x * 0.5 if flag.team == CtfRules.NEUTRAL_FLAG else vp.x * 0.5 + (-icon_dx if flag.team == 0 else icon_dx)
+		var fy := top_h + 32.0 if flag.team == CtfRules.NEUTRAL_FLAG else 48.0
+		_draw_flag_status(flag, Vector2(fx, fy))
 	_draw_banners(vp, 8.0 + top_h + 14.0)
 	if ctf.winner == -1:
 		_draw_edge_arrows(vp)
@@ -148,9 +162,9 @@ func _draw_hud() -> void:
 		var x := 24.0
 		var y := 40.0
 		_panel(Rect2(x - PANEL_PAD, y - 30.0, 276.0 + PANEL_PAD * 2.0, 128.0))
-		_bar(Vector2(x, y), Vector2(276, 20), float(me.hp) / float(me.def.hp), Color("#4ade80"), "CAN %d" % me.hp)
+		_bar(Vector2(x, y), Vector2(276, 20), float(me.hp) / float(me.max_hp()), Color("#4ade80"), "CAN %d/%d" % [me.hp, me.max_hp()])
 		var dash_max := Tuning.DASH_COOLDOWN * (Tuning.CARRIER_DASH_CD_MULT if me.carrying >= 0 else 1.0)
-		var n := Tuning.DASH_CHARGES
+		var n := me.max_dash_charges()
 		var gap := 6.0
 		var seg := (276.0 - gap * (n - 1)) / n
 		for i in n:
@@ -164,6 +178,11 @@ func _draw_hud() -> void:
 		_bar(Vector2(x, y + 70), Vector2(276, 17), 1.0 - me.special2_cd / s2_max, Color("#38bdf8"), "Q / E · %s" % s2_info.name)
 		if me.buff_timer > 0.0:
 			_bar(Vector2(x, y + 94), Vector2(276, 15), me.buff_timer / Tuning.BUFF_DURATION, Color("#fbbf24"), "KAOS RÜNÜ +%%25 (%.1f sn)" % me.buff_timer)
+		if not me.fermans.is_empty():
+			var fnames: PackedStringArray = []
+			for fid in me.fermans:
+				fnames.append(String(FermanDefs.get_info(fid).name))
+			_text(Vector2(x, y + (126.0 if me.buff_timer > 0.0 else 108.0)), "★ " + " · ".join(fnames), 12, Color("#fde047"))
 		_text(Vector2(x, y - 8), me.def.name + ("  · GİZLİ" if me.stealthed else ""), 16, Color("#86efac") if me.stealthed else Palette.HUD_TEXT_DIM)
 		# alt sol: kısa kontrol rehberi
 		_panel(Rect2(12.0, vp.y - 34.0, 675.0, 26.0))
@@ -215,7 +234,10 @@ func _draw_minimap(vp: Vector2, me: Fighter) -> void:
 			continue
 		var p := Vector2(ox + (pk.pos as Vector2).x / world_w * mw, oy + (pk.pos as Vector2).y / world_h * mh)
 		_canvas.draw_circle(p, 3.2 if pk.kind == "buff" else 2.4, Color("#fbbf24") if pk.kind == "buff" else Color("#4ade80"))
-	# Bayraklar
+	# Bayraklar veya KOTH bölgesi
+	if _world.ctf.mode == CtfRules.MODE_KOTH:
+		var zp := Vector2(ox + _world.ctf.zone_pos.x / world_w * mw, oy + (_world.ctf.zone_pos.y - 36.0) / world_h * mh)
+		_canvas.draw_circle(zp, 5.5, Color("#fde047", 0.7))
 	for flag in _world.ctf.flags:
 		var p := Vector2(ox + flag.pos.x / world_w * mw, oy + flag.pos.y / world_h * mh)
 		_canvas.draw_rect(Rect2(p - Vector2(3, 3), Vector2(6, 6)), _team_color(flag.team))
@@ -268,11 +290,15 @@ func _draw_banners(vp: Vector2, y: float) -> void:
 func _draw_edge_arrows(vp: Vector2) -> void:
 	var xf := _canvas.get_viewport().get_canvas_transform()
 	var targets: Array = []  # [dünya konumu, renk, etiket]
+	if _world.ctf.mode == CtfRules.MODE_KOTH:
+		targets.append([_world.ctf.zone_pos - Vector2(0, 40), Color("#fde047"), "BÖLGE"])
 	for flag in _world.ctf.flags:
-		targets.append([flag.pos - Vector2(0, 30), _team_color(flag.team), "BAYRAK"])
+		var flbl := "SANCAK" if flag.team == CtfRules.NEUTRAL_FLAG else "BAYRAK"
+		targets.append([flag.pos - Vector2(0, 30), _team_color(flag.team), flbl])
 	var me: Fighter = _world.fighters.get(_player_id)
 	if me != null and me.alive and me.carrying != -1:
-		targets.append([_world.ctf.base_of(me.team) - Vector2(0, 20), Color("#fbbf24"), "ÜS"])
+		var dest := _world.ctf.base_of(1 - me.team) if _world.ctf.mode == CtfRules.MODE_CENTER_FLAG else _world.ctf.base_of(me.team)
+		targets.append([dest - Vector2(0, 20), Color("#fbbf24"), "KALE" if _world.ctf.mode == CtfRules.MODE_CENTER_FLAG else "ÜS"])
 	var rect := Rect2(Vector2.ZERO, vp).grow(-ARROW_MARGIN)
 	var mid := vp * 0.5
 	for t in targets:

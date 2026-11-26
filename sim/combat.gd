@@ -174,9 +174,9 @@ static func _start_attack(world: World, f: Fighter, kind: StringName, aim: Vecto
 			&"rock": f.attack_cd = f.def.rock_cd
 			&"combo": f.attack_cd = f.def.combo_hit_cd
 	elif slot == 1:
-		f.special_cd = CharacterDefs.ability_cooldown(f.def, kind)
+		f.special_cd = CharacterDefs.ability_cooldown(f.def, kind) * f.cd_mult()
 	elif slot == 2:
-		f.special2_cd = CharacterDefs.ability_cooldown(f.def, kind)
+		f.special2_cd = CharacterDefs.ability_cooldown(f.def, kind) * f.cd_mult()
 	f.attack_kind = kind
 	f.attack_phase = PHASE_WINDUP
 	f.attack_t = 0.0
@@ -289,6 +289,8 @@ static func melee_shape(f: Fighter, kind: StringName) -> Vector2:
 			return Vector2.ZERO
 	if f.attack_is_dash_strike:
 		reach *= Tuning.DASH_STRIKE_REACH_MULT
+	if f.has_ferman(&"heavy_impact"):
+		reach *= 1.25
 	return Vector2(reach, arc)
 
 
@@ -852,6 +854,22 @@ static func _step_hazard(world: World, h: Dictionary, dt: float) -> bool:
 				if _point_segment_dist(e.center(), a, b) <= half_w + maxf(e.size().x, e.size().y) * 0.35:
 					world.apply_damage(e, int(h.damage), owner_f, dir, &"echo_burst", e.center(), true)
 			return false
+		"flame_trail":
+			h.timer -= dt
+			if float(h.timer) <= 0.0:
+				return false
+			h.tick -= dt
+			if float(h.tick) <= 0.0:
+				h.tick = 0.25
+				var a: Vector2 = h.a
+				var b: Vector2 = h.b
+				for id in world.fighters:
+					var e: Fighter = world.fighters[id]
+					if not e.alive or e.team == h.team:
+						continue
+					if _point_segment_dist(e.center(), a, b) <= 32.0:
+						world.apply_damage(e, int(h.damage), owner_f, Vector2.ZERO, &"flame", e.center(), false)
+			return true
 	return false
 
 
