@@ -103,6 +103,7 @@ const INTERRUPT_COLOR := Color("#ff9d3a")
 var alpha := 0.0
 var debug_hitboxes := false  ## F4: vuruş alanı katmanı
 var shake_offset := Vector2.ZERO
+var shake_scale := 1.0
 
 var _world: World
 var _interp: RenderInterp
@@ -503,7 +504,7 @@ func advance(delta: float) -> void:
 	_time += delta
 	_trauma = maxf(_trauma - TRAUMA_DECAY * delta, 0.0)
 	_kick *= exp(-KICK_DECAY * delta)
-	shake_offset = Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * SHAKE_MAX * _trauma * _trauma + _kick
+	shake_offset = (Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * SHAKE_MAX * _trauma * _trauma + _kick) * maxf(shake_scale, 0.0)
 	for id in _flashes.keys():
 		_flashes[id] -= delta
 		if _flashes[id] <= 0.0:

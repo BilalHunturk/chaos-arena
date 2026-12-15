@@ -15,6 +15,8 @@ const ACTIVE_ALPHA := 0.86
 
 var enabled := false
 var aim_assist_strength := 1.0  ## 0.0 kapalı, 0.5 düşük, 1.0 standart
+var button_scale := 1.0
+var _mode := 0  ## 0: Otomatik, 1: Açık, 2: Kapalı
 
 var _canvas := Control.new()
 var _font: Font = ThemeDB.fallback_font
@@ -47,8 +49,22 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.draw.connect(_draw_controls)
 	add_child(_canvas)
-	enabled = DisplayServer.is_touchscreen_available() or OS.has_feature("web_android") or OS.has_feature("web_ios")
-	_canvas.visible = enabled
+	apply_mode(_mode)
+
+
+static func _auto_detect_touch() -> bool:
+	return DisplayServer.is_touchscreen_available() or Palette.is_touch_device()
+
+
+func apply_mode(mode: int) -> void:
+	_mode = mode
+	match mode:
+		1:
+			set_enabled(true)
+		2:
+			set_enabled(false)
+		_:
+			set_enabled(_auto_detect_touch())
 
 
 func setup(world: World, player_id: int) -> void:
@@ -87,16 +103,17 @@ func _process(_delta: float) -> void:
 
 ## Sağ başparmak yayı: Saldırı merkezde, Zıpla/Dash/Özel 1/Özel 2 etrafında.
 func _layout_buttons(vp: Vector2) -> void:
+	var s := clampf(button_scale, 0.85, 1.15)
 	var pad_x := maxf(34.0, vp.x * 0.03)
 	var pad_y := maxf(30.0, vp.y * 0.05)
-	var ax := vp.x - pad_x - 66.0
-	var ay := vp.y - pad_y - 68.0
+	var ax := vp.x - pad_x - 66.0 * s
+	var ay := vp.y - pad_y - 68.0 * s
 	_buttons = {
-		"attack": {"center": Vector2(ax, ay), "radius": 40.0, "label": "VUR", "color": Color("#f87171"), "draggable": false},
-		"jump": {"center": Vector2(ax - 102.0, ay + 14.0), "radius": 34.0, "label": "ZIPLA", "color": Color("#4ade80"), "draggable": false},
-		"dash": {"center": Vector2(ax - 108.0, ay - 76.0), "radius": 30.0, "label": "DASH", "color": Color("#facc15"), "draggable": false},
-		"special": {"center": Vector2(ax - 34.0, ay - 108.0), "radius": 33.0, "label": "ÖZEL 1", "color": Color("#a78bfa"), "draggable": true},
-		"special2": {"center": Vector2(ax + 44.0, ay - 96.0), "radius": 33.0, "label": "ÖZEL 2", "color": Color("#38bdf8"), "draggable": true},
+		"attack": {"center": Vector2(ax, ay), "radius": 40.0 * s, "label": "VUR", "color": Color("#f87171"), "draggable": false},
+		"jump": {"center": Vector2(ax - 102.0 * s, ay + 14.0 * s), "radius": 34.0 * s, "label": "ZIPLA", "color": Color("#4ade80"), "draggable": false},
+		"dash": {"center": Vector2(ax - 108.0 * s, ay - 76.0 * s), "radius": 30.0 * s, "label": "DASH", "color": Color("#facc15"), "draggable": false},
+		"special": {"center": Vector2(ax - 34.0 * s, ay - 108.0 * s), "radius": 33.0 * s, "label": "ÖZEL 1", "color": Color("#a78bfa"), "draggable": true},
+		"special2": {"center": Vector2(ax + 44.0 * s, ay - 96.0 * s), "radius": 33.0 * s, "label": "ÖZEL 2", "color": Color("#38bdf8"), "draggable": true},
 	}
 
 
