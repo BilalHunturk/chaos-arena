@@ -110,9 +110,12 @@ func apply_audio_and_display() -> void:
 		AudioServer.set_bus_mute(0, muted)
 	if DisplayServer.get_name() == "headless" or OS.has_feature("web") or OS.has_feature("mobile"):
 		return
-	var target_mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
-	if DisplayServer.window_get_mode() != target_mode:
-		DisplayServer.window_set_mode(target_mode)
+	var cur_mode := DisplayServer.window_get_mode()
+	var is_fs := cur_mode == DisplayServer.WINDOW_MODE_FULLSCREEN or cur_mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	if fullscreen and not is_fs:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	elif not fullscreen and is_fs:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 
 
 static func _read_float(v: Variant, fallback: float, lo: float, hi: float) -> float:
@@ -131,7 +134,8 @@ static func _read_touch_mode(v: Variant) -> int:
 	if v is int:
 		return v if (v >= TOUCH_AUTO and v <= TOUCH_OFF) else DEFAULT_TOUCH_MODE
 	if v is float and not is_nan(v) and not is_inf(v):
-		var iv := int(v)
-		if float(iv) == v and iv >= TOUCH_AUTO and iv <= TOUCH_OFF:
-			return iv
+		if v >= float(TOUCH_AUTO) and v <= float(TOUCH_OFF):
+			var iv := int(v)
+			if float(iv) == v:
+				return iv
 	return DEFAULT_TOUCH_MODE

@@ -35,6 +35,18 @@ func test_settings_store_defaults_roundtrip_and_clamps_malformed_values():
 
 func test_settings_store_guards_null_wrong_types_nan_inf_and_reset():
 	var s := SettingsStore.new()
+	# Önce tüm alanları varsayılandan farklı değerlere çek ki bozuk veride sıfırlandığı doğrudan kanıtlansın
+	s.apply_to_dict({
+		"master_volume": 0.25,
+		"muted": true,
+		"fullscreen": true,
+		"screen_shake": 0.3,
+		"show_minimap": false,
+		"touch_mode": 2,
+		"aim_assist": 0.2,
+		"touch_scale": 0.9,
+		"dev_mode": true,
+	})
 	s.apply_to_dict({
 		"master_volume": null,
 		"muted": "evet",
@@ -56,11 +68,13 @@ func test_settings_store_guards_null_wrong_types_nan_inf_and_reset():
 	assert_near(s.touch_scale, 1.0, 0.001, "-INF touch_scale varsayılana döner")
 	assert_true(not s.dev_mode, "yanlış tip dev_mode varsayılana döner")
 
-	# JSON tam sayıları float olarak döner; touch_mode 1.0 ve 2.0 geçerli olmalı
+	# JSON tam sayıları float olarak döner; touch_mode 1.0 ve 2.0 geçerli, devasa float (1e30) taşmadan varsayılana döner
 	s.apply_to_dict({"touch_mode": 2.0, "touch_scale": 0.2, "dev_mode": true, "show_minimap": false})
 	assert_eq(s.touch_mode, 2, "JSON float tam sayı touch_mode kabul edilir")
 	assert_near(s.touch_scale, 0.85, 0.001, "touch_scale alt sınır 0.85")
 	assert_true(s.dev_mode and not s.show_minimap)
+	s.apply_to_dict({"touch_mode": 1e30})
+	assert_eq(s.touch_mode, 0, "çok büyük float touch_mode taşmadan varsayılana döner")
 
 	s.apply_audio_and_display()
 	s.reset_defaults()

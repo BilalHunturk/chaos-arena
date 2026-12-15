@@ -358,7 +358,7 @@ func _build_controls_tab() -> VBoxContainer:
 	))
 
 	_dev_check = CheckBox.new()
-	_dev_check.text = "Geliştirici Modu (F1-F11 kısayolları ve denge paneli)"
+	_dev_check.text = "Geliştirici Modu (F1-F12 kısayolları ve denge paneli)"
 	_dev_check.focus_mode = Control.FOCUS_NONE
 	_dev_check.toggled.connect(func(pressed: bool):
 		if _syncing or _store == null:
