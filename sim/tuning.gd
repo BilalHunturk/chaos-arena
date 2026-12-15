@@ -31,6 +31,7 @@ const PICKUP_RADIUS := 32.0  ## şifa / rün alma yarıçapı (px)
 const HEAL_AMOUNT := 35  ## şifa çeşmesi (+) iyileştirme miktarı
 const HEAL_RESPAWN := 18.0  ## şifa çeşmesi yenilenme süresi (sn)
 const BUFF_DURATION := 8.0  ## Kaos Rünü (!) güçlendirme süresi (sn)
+static var RUN_SPEED_MULT := 0.85  ## tüm karakterlerin koşu hızı çarpanı (telefonda oyun fazla hızlı geldi; dash etkilenmez)
 const BUFF_SPEED_MULT := 1.25  ## Kaos Rünü koşu hızı çarpanı
 const BUFF_DMG_MULT := 1.25  ## Kaos Rünü hasar çarpanı
 const BUFF_RESPAWN := 24.0  ## Kaos Rünü yenilenme süresi (sn)
@@ -55,6 +56,7 @@ const CARRIER_DASH_CD_MULT := 1.5
 # Savaş
 static var RESPAWN_TIME := 2.0
 const SPAWN_INVULN := 1.0
+const SPAWN_SWAP_WINDOW := 3.0  ## doğuş sonrası karakter değiştirme penceresi (sn)
 static var HIT_SLOW_TIME := 0.22  ## isabet alan dövüşçünün koşusu bu süre yavaşlar
 static var HIT_SLOW_MULT := 0.65
 static var ATTACK_TIME_SCALE := 1.35  ## tüm saldırı evre sürelerinin çarpanı (daha akıcı ve hızlı tempo)
@@ -75,6 +77,7 @@ const FLAG_PICKUP_RADIUS := 28.0 * CHAR_SCALE
 static var FLAG_RETURN_TIME := 20.0  ## düşen bayrağın kendiliğinden üsse dönme süresi (kendi takımı dokununca anında döner)
 const CAPTURES_TO_WIN := 3
 static var MATCH_TIME := 300.0  ## 5 dk; önce CAPTURES_TO_WIN sayı yapan kazanır
+const MATCH_COUNTDOWN := 3.0  ## maç başlangıcı 3-2-1 geri sayım süresi (sn)
 static var OVERTIME_TIME := 60.0  ## eşitlikte ani ölüm uzatması: ilk sayı kazanır
 const FLAG_SIZE := Vector2(12, 12)  ## düşen bayrağın çarpışma kutusu (alt-orta noktalı)
 

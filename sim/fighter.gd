@@ -40,6 +40,10 @@ var dash_strike_ready := 0.0  ## dash bitiminde Dash-Strike penceresi (sn)
 var perfect_dodge_lock := 0.0  ## aynı dash içinde birden çok mükemmel kaçış tetiklenmesin
 var hit_refill_lock := 0.0  ## Kılıççı: > 0 iken isabetle dash yenilemesi yok (son yenilemeden beri bir dash beklemesi geçmedi)
 var invuln := 0.0
+var swap_window := 0.0  ## doğuş sonrası serbest karakter değiştirme penceresi (sn)
+var pending_char_id: StringName = &""  ## sonraki doğuşta uygulanacak bekleyen karakter
+var pending_slot1: StringName = &""
+var pending_slot2: StringName = &""
 
 var carrying := -1  ## taşınan bayrağın takımı, yoksa -1 (2: Altın Sancak)
 var stealthed := false  ## pusu çalısında (*) gizli mi
@@ -137,7 +141,32 @@ func set_loadout(slot1: StringName, slot2: StringName) -> void:
 	special2_id = slot2 if pool.has(slot2) and slot2 != special1_id else (defaults[1] if defaults[1] != special1_id else defaults[0])
 
 
+func apply_character_swap(new_char: StringName, s1: StringName, s2: StringName) -> void:
+	if not CharacterDefs.IDS.has(new_char):
+		return
+	char_id = new_char
+	def = CharacterDefs.get_def(new_char)
+	set_loadout(s1, s2)
+	hp = max_hp()
+	attack_cd = 0.0
+	special_cd = 0.0
+	special2_cd = 0.0
+	combo_step = 0
+	combo_timer = 0.0
+	lunge_timer = 0.0
+	lunging = false
+	lunge_hit = false
+	lunge_hit_ids.clear()
+	clear_active_abilities()
+	cancel_attack()
+
+
 func spawn_at(p: Vector2, p_facing := 0) -> void:
+	if pending_char_id != &"":
+		apply_character_swap(pending_char_id, pending_slot1, pending_slot2)
+		pending_char_id = &""
+		pending_slot1 = &""
+		pending_slot2 = &""
 	pos = p
 	vel = Vector2.ZERO
 	facing = p_facing if p_facing != 0 else (1 if team == 0 else -1)
@@ -145,6 +174,7 @@ func spawn_at(p: Vector2, p_facing := 0) -> void:
 	alive = true
 	respawn_timer = 0.0
 	invuln = Tuning.SPAWN_INVULN
+	swap_window = Tuning.SPAWN_SWAP_WINDOW
 	jumps_left = Tuning.MAX_JUMPS
 	jump_buffer = 0.0
 	drop_timer = 0.0
@@ -295,7 +325,7 @@ func can_be_hit() -> bool:
 
 
 func run_speed() -> float:
-	var s: float = def.run_speed
+	var s: float = def.run_speed * Tuning.RUN_SPEED_MULT
 	if carrying >= 0:
 		s *= Tuning.CARRIER_SPEED_MULT
 	if slow_timer > 0.0:

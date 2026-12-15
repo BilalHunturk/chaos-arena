@@ -17,6 +17,7 @@ var events: Array[Dictionary] = []
 var ctf: CtfRules
 var stats := {}  ## dövüşçü id -> maç istatistiği (bkz. STAT_KEYS); maç sonu ekranı ve ödüller için
 var next_entity_id := 1
+var countdown_timer := 0.0  ## maç başlangıcı geri sayımı (> 0 iken dünya donar)
 var _spawn_counter := [0, 0]
 
 
@@ -76,11 +77,41 @@ func on_halftime_swap() -> void:
 		f.spawn_at(_next_spawn(f.team), facing_for(f.team))
 
 
+func start_countdown(sec: float = Tuning.MATCH_COUNTDOWN) -> void:
+	countdown_timer = maxf(sec, 0.0)
+
+
+func request_fighter_loadout(id: int, char_id: StringName, s1: StringName, s2: StringName, allow_anytime := false) -> Dictionary:
+	var f: Fighter = fighters.get(id)
+	if f == null or not CharacterDefs.IDS.has(char_id):
+		return {"applied": false, "queued": false}
+	var pool := CharacterDefs.ability_pool(char_id)
+	var defaults := CharacterDefs.default_loadout(char_id)
+	var slot1: StringName = s1 if pool.has(s1) else defaults[0]
+	var slot2: StringName = s2 if pool.has(s2) and s2 != slot1 else (defaults[1] if defaults[1] != slot1 else defaults[0])
+	if allow_anytime or (f.alive and f.swap_window > 0.0 and f.carrying == -1):
+		f.apply_character_swap(char_id, slot1, slot2)
+		f.pending_char_id = &""
+		f.pending_slot1 = &""
+		f.pending_slot2 = &""
+		return {"applied": true, "queued": false}
+	f.pending_char_id = char_id
+	f.pending_slot1 = slot1
+	f.pending_slot2 = slot2
+	return {"applied": false, "queued": true}
+
+
 func step(inputs: Dictionary) -> void:
 	events.clear()
 	if ctf.winner != -1:
 		return  # maç bitti: dünya donar
 	var dt := 1.0 / Tuning.TICK_RATE
+	if countdown_timer > 0.0:
+		countdown_timer = maxf(countdown_timer - dt, 0.0)
+		if countdown_timer <= 0.0:
+			events.append({"type": "match_start"})
+		tick += 1
+		return
 	var ids := fighters.keys()
 	ids.sort()
 
@@ -89,6 +120,7 @@ func step(inputs: Dictionary) -> void:
 		var f: Fighter = fighters[id]
 		if not f.alive:
 			continue
+		f.swap_window = maxf(f.swap_window - dt, 0.0)
 		var input: InputFrame = inputs.get(id, InputFrame.empty())
 		f.step_movement(input, map, blockers_for(f), dt)
 		if f.just_dashed:
@@ -141,7 +173,18 @@ func step(inputs: Dictionary) -> void:
 	tick += 1
 
 
-const STAT_KEYS := ["kills", "deaths", "damage", "captures", "pickups", "returns"]
+## Ağ istemcisinin yerel tahmini: step() içinde tek dövüşçüye düşen kısım, aynı sırayla (hareket → saldırı →
+## sürekli yetenekler). Diğer dövüşçüler, mermiler ve bayrak ilerletilmez; onları sunucu paketleri getirir.
+func predict_fighter(f: Fighter, input: InputFrame) -> void:
+	if ctf.winner != -1 or countdown_timer > 0.0 or f == null or not f.alive:
+		return
+	var dt := 1.0 / Tuning.TICK_RATE
+	f.step_movement(input, map, blockers_for(f), dt)
+	Combat.handle_input(self, f, input, dt)
+	Combat.step_fighter_abilities(self, f, dt)
+
+
+const STAT_KEYS :=["kills", "deaths", "damage", "captures", "pickups", "returns"]
 
 
 func stats_of(id: int) -> Dictionary:
@@ -205,6 +248,8 @@ func apply_damage(target: Fighter, amount: int, source: Fighter, dir: Vector2, k
 		if mult != 1.0:
 			amount = int(round(float(amount) * mult))
 	target.hp = maxi(target.hp - amount, 0)
+	if amount > 0:
+		target.swap_window = 0.0
 	var pos := hit_pos if hit_pos != Vector2.INF else target.center()
 	events.append({"type": "hit", "target": target.id, "source": src_id, "amount": amount, "pos": pos, "kind": kind, "heavy": heavy, "dir": dir})
 	if not bleed:

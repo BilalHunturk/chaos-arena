@@ -169,6 +169,7 @@ static func lunge_duration(f: Fighter) -> float:
 
 ## Saldırıyı başlatır: hazırlık evresi, bekleme süresi, nişan kaydı.
 static func _start_attack(world: World, f: Fighter, kind: StringName, aim: Vector2, slot := 0, dash_strike := false) -> void:
+	f.swap_window = 0.0
 	if slot == 0:
 		match kind:
 			&"swing": f.attack_cd = f.def.swing_cd
@@ -453,20 +454,8 @@ static func step_abilities(world: World, dt: float) -> void:
 	ids.sort()
 	for id in ids:
 		var f: Fighter = world.fighters[id]
-		if not f.alive:
-			continue
-		# Kanca çekişinde görüş hattı koparsa çekiş biter.
-		if f.pull_timer > 0.0 and f.pull_kind == &"hook_enemy":
-			var owner_f: Fighter = world.fighters.get(f.pull_source_id)
-			if owner_f == null or not owner_f.alive \
-					or _line_blocked(world, owner_f.center(), f.center(), _enemy_wall_rects(world, owner_f.team)):
-				f.pull_timer = 0.0
-				f.pull_kind = &""
-				f.pull_source_id = -1
-		if f.whirl_timer > 0.0:
-			_step_whirl(world, f, dt)
-		if f.orbit_timer > 0.0:
-			_step_orbit(world, f, dt)
+		if f.alive:
+			step_fighter_abilities(world, f, dt)
 
 	# Alan tehlikeleri (Yer Yarığı ve Yankı Kesisi)
 	var kept_hazards: Array = []
@@ -474,6 +463,22 @@ static func step_abilities(world: World, dt: float) -> void:
 		if _step_hazard(world, h, dt):
 			kept_hazards.append(h)
 	world.hazards = kept_hazards
+
+
+## Tek dövüşçünün sürekli yetenek adımı (step_abilities ve ağ tahmini ortak kullanır).
+static func step_fighter_abilities(world: World, f: Fighter, dt: float) -> void:
+	# Kanca çekişinde görüş hattı koparsa çekiş biter.
+	if f.pull_timer > 0.0 and f.pull_kind == &"hook_enemy":
+		var owner_f: Fighter = world.fighters.get(f.pull_source_id)
+		if owner_f == null or not owner_f.alive \
+				or _line_blocked(world, owner_f.center(), f.center(), _enemy_wall_rects(world, owner_f.team)):
+			f.pull_timer = 0.0
+			f.pull_kind = &""
+			f.pull_source_id = -1
+	if f.whirl_timer > 0.0:
+		_step_whirl(world, f, dt)
+	if f.orbit_timer > 0.0:
+		_step_orbit(world, f, dt)
 
 
 # --- Yardımcılar -------------------------------------------------------

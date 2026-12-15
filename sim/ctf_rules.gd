@@ -258,6 +258,7 @@ func _touch(world: World, f: Fighter) -> void:
 			cf.carrier_id = f.id
 			cf.vel = Vector2.ZERO
 			f.carrying = NEUTRAL_FLAG
+			f.swap_window = 0.0
 			world.events.append({"type": "pickup", "source": f.id, "team": NEUTRAL_FLAG})
 		return
 
@@ -283,6 +284,7 @@ func _touch(world: World, f: Fighter) -> void:
 				flag.carrier_id = f.id
 				flag.vel = Vector2.ZERO
 				f.carrying = flag.team
+				f.swap_window = 0.0
 				world.events.append({"type": "pickup", "source": f.id, "team": flag.team})
 		elif flag.state == FlagState.DROPPED:
 			_return_home(world, flag, true, f.id)
