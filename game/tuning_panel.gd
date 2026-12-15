@@ -1,6 +1,6 @@
 class_name TuningPanel
 extends CanvasLayer
-## Sağ üstte sürüklenebilir ayar paneli (F5 aç/kapa). Genel ayarları (Tuning'deki `static var`'lar)
+## Sağ üstte sürüklenebilir ayar paneli (F12 aç/kapa, yalnızca geliştirici modunda). Genel ayarları (Tuning'deki `static var`'lar)
 ## ve karakter tanımlarını (CharacterDefs canlı sözlükleri) oyun sürerken değiştirir.
 ## Değişiklikler user://tuning.json'a kaydedilir, bir sonraki açılışta geri yüklenir.
 ## "Sıfırla" koddaki değerlere döner; "Kopyala" değişen değerleri panoya metin olarak yazar.
@@ -12,7 +12,7 @@ const BODY_HEIGHT := 420.0
 const MARGIN := 12.0
 const SAVE_DELAY := 0.5
 const CHANGED_COLOR := Color("#facc15")
-const CHAR_NAMES := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı"}
+const CHAR_NAMES := {&"chain": "Zincirci", &"earth": "Toprakçı", &"blade": "Kılıççı", &"archer": "Kemankeş"}
 
 ## [Tuning adı, etiket, en az, en çok, adım]
 const GLOBALS := [
@@ -53,6 +53,11 @@ const WORDS := {
 	"finisher": "bitirici", "move": "hareket", "mult": "çarpan",
 }
 
+var dev_enabled := false:
+	set(v):
+		dev_enabled = v
+		if not dev_enabled:
+			_panel.visible = false
 var _global_defaults := {}
 var _panel := PanelContainer.new()
 var _body := VBoxContainer.new()
@@ -72,8 +77,7 @@ func _ready() -> void:
 	_load()
 	_build()
 	_rebuild_rows()
-	if Palette.is_touch_device():
-		_panel.visible = false  # telefonda ekranı kaplamasın; geliştirme paneli masaüstü içindir
+	_panel.visible = false
 
 
 ## Oyuncunun karakteri değişince panel o karakterin değerlerini gösterir.
@@ -81,13 +85,19 @@ func follow_character(char_id: StringName) -> void:
 	if char_id == _char_id:
 		return
 	_char_id = char_id
-	_char_pick.select(CharacterDefs.IDS.find(char_id))
+	var idx := CharacterDefs.IDS.find(char_id)
+	if idx >= 0 and idx < _char_pick.item_count:
+		_char_pick.select(idx)
 	_rebuild_rows()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F5:
+	if not dev_enabled:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F12:
 		_panel.visible = not _panel.visible
+		if is_inside_tree():
+			get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
@@ -126,7 +136,7 @@ func _build() -> void:
 	bar.gui_input.connect(_on_bar_input)
 	outer.add_child(bar)
 	var title := Label.new()
-	title.text = "⚙ Ayarlar  (F5)"
+	title.text = "⚙ Ayarlar  (F12)"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.mouse_filter = Control.MOUSE_FILTER_PASS
 	title.add_theme_color_override("font_color", Palette.HUD_TEXT)
@@ -177,6 +187,8 @@ func _on_bar_input(event: InputEvent) -> void:
 
 
 func _rebuild_rows() -> void:
+	if _global_defaults.is_empty():
+		return
 	for c in _rows.get_children():
 		c.queue_free()
 	_header("Genel")

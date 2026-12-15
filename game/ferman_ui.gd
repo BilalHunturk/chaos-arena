@@ -17,6 +17,7 @@ var _time_left := 0.0
 func _ready() -> void:
 	layer = 16
 	_build()
+	_update_layout()
 	_panel.visible = false
 
 
@@ -30,6 +31,7 @@ func offer(choices: Array[StringName]) -> void:
 	_choices = choices.duplicate()
 	_time_left = AUTO_PICK_TIME
 	_rebuild_cards()
+	_update_layout()
 	_panel.visible = true
 
 
@@ -41,10 +43,25 @@ func hide_offer() -> void:
 func _process(delta: float) -> void:
 	if not _panel.visible:
 		return
+	_update_layout()
 	_time_left -= delta
 	_timer_lbl.text = "FERMAN SEÇ (1 / 2 / 3 veya tıkla)  ·  %.0f sn" % ceilf(maxf(_time_left, 0.0))
 	if _time_left <= 0.0 and not _choices.is_empty():
 		_pick(0)
+
+
+func _update_layout() -> void:
+	var vp_node := get_viewport()
+	if vp_node == null:
+		return
+	var vp := vp_node.get_visible_rect().size
+	if vp.x <= 0.0:
+		return
+	var half_w := maxf(minf(340.0, vp.x * 0.5 - 16.0), 120.0)
+	_panel.offset_left = -half_w
+	_panel.offset_right = half_w
+	_panel.offset_top = 122.0
+	_panel.offset_bottom = 274.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -72,11 +89,11 @@ func _build() -> void:
 	style.set_corner_radius_all(12)
 	style.set_content_margin_all(14)
 	_panel.add_theme_stylebox_override("panel", style)
-	_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_panel.offset_left = -350
-	_panel.offset_right = 350
-	_panel.offset_top = -220
-	_panel.offset_bottom = -38
+	_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_panel.offset_left = -340
+	_panel.offset_right = 340
+	_panel.offset_top = 122
+	_panel.offset_bottom = 274
 	add_child(_panel)
 
 	var v := VBoxContainer.new()

@@ -6,8 +6,12 @@ extends CanvasLayer
 
 const BLUE := Color("#3b82f6")
 const RED := Color("#ef4444")
-const SPECIAL_CD_KEYS := {&"chain": "hook_cd", &"earth": "wall_cd", &"blade": "lunge_cd"}
 const TEAM_NAMES := ["MAVİ", "KIRMIZI"]
+const MODE_OBJECTIVES := [
+	"Rakip bayrağı kap, üssüne getir!",
+	"Altın Sancağı rakip kaleye taşı!",
+	"Sarı bölgeyi %100'e kadar tut!",
+]
 const BANNER_TIME := 2.4  ## olay yazısının ekranda kalma süresi (sn)
 const BANNER_FADE := 0.4
 const BANNER_MAX := 3
@@ -27,6 +31,9 @@ var _panel_style := StyleBoxFlat.new()
 var _font: Font = ThemeDB.fallback_font
 var _banners: Array = []  ## {text, color, t}
 var _time := 0.0
+var show_minimap := true
+var dev_mode := false
+var training_mode := false
 
 
 func _ready() -> void:
@@ -152,12 +159,24 @@ func _draw_hud() -> void:
 		var fx := vp.x * 0.5 if flag.team == CtfRules.NEUTRAL_FLAG else vp.x * 0.5 + (-icon_dx if flag.team == 0 else icon_dx)
 		var fy := top_h + 32.0 if flag.team == CtfRules.NEUTRAL_FLAG else 48.0
 		_draw_flag_status(flag, Vector2(fx, fy))
-	_draw_banners(vp, 8.0 + top_h + 14.0)
+
+	var me: Fighter = _world.fighters.get(_player_id)
+	var top_bottom := (top_h + 58.0) if ctf.mode == CtfRules.MODE_CENTER_FLAG else (8.0 + top_h)
+	var show_swap_bar := me != null and ctf.winner == -1 and not _in_lobby and not training_mode and me.alive and me.swap_window > 0.0
+	if show_swap_bar:
+		var sw := minf(268.0, vp.x - 32.0)
+		var sx := vp.x * 0.5 - sw * 0.5
+		var sy := top_bottom + 6.0
+		var ratio := me.swap_window / maxf(Tuning.SPAWN_SWAP_WINDOW, 0.001)
+		var swap_lbl := ("Karakter Değiştir (%.1f sn)" if Palette.is_touch_device() else "Karakter Değiştir [Tab] (%.1f sn)") % me.swap_window
+		_panel(Rect2(sx - 6.0, sy - 4.0, sw + 12.0, 26.0))
+		_bar(Vector2(sx, sy), Vector2(sw, 18.0), ratio, Color("#facc15"), swap_lbl)
+		top_bottom = sy + 24.0
+	_draw_banners(vp, top_bottom + 14.0)
 	if ctf.winner == -1:
 		_draw_edge_arrows(vp)
 
 	# sol üst: oyuncu durumu (can, dash, Özel 1 ve Özel 2 seçili yetenek adlarıyla)
-	var me: Fighter = _world.fighters.get(_player_id)
 	if me != null:
 		var x := 24.0
 		var y := 40.0
@@ -184,12 +203,15 @@ func _draw_hud() -> void:
 				fnames.append(String(FermanDefs.get_info(fid).name))
 			_text(Vector2(x, y + (126.0 if me.buff_timer > 0.0 else 108.0)), "★ " + " · ".join(fnames), 12, Color("#fde047"))
 		_text(Vector2(x, y - 8), me.def.name + ("  · GİZLİ" if me.stealthed else ""), 16, Color("#86efac") if me.stealthed else Palette.HUD_TEXT_DIM)
-		# alt sol: kısa kontrol rehberi (klavye kısayolları; telefonda gösterilmez)
-		if not Palette.is_touch_device():
-			_panel(Rect2(12.0, vp.y - 34.0, 675.0, 26.0))
-			_text(Vector2(22.0, vp.y - 16.0), "Tab: Yetenek  ·  F1-F3: Karakter  ·  F6: Bot  ·  F7: Harita  ·  F8: Devre Arası  ·  F5: Ayar", 13, Palette.HUD_TEXT_DIM)
+		# alt sol: geliştirici/antrenman kısayol çubuğu (yalnızca dev/antrenman modunda ve masaüstünde)
+		if (dev_mode or training_mode) and not Palette.is_touch_device():
+			var dev_txt := "Tab: Yetenek · F1-F4: Karakter · F6: Bot · F7: Harita · F10: Mod · F12: Denge"
+			var dev_w := minf(_font.get_string_size(dev_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 24.0, vp.x - 24.0)
+			_panel(Rect2(12.0, vp.y - 34.0, dev_w, 26.0))
+			_text(Vector2(22.0, vp.y - 16.0), dev_txt, 13, Palette.HUD_TEXT_DIM)
 		# alt sağ: canlı taktik mini-harita + CS bölge adı göstergesi
-		_draw_minimap(vp, me)
+		if show_minimap:
+			_draw_minimap(vp, me)
 		var zone_label := _world.map.zone_name_at(me.pos.x)
 		if zone_label != "":
 			var map_tag := (_world.map.map_name + "  ·  " if _world.map.map_name != "" else "") + zone_label
@@ -200,9 +222,28 @@ func _draw_hud() -> void:
 			_panel(Rect2(vp.x * 0.5 - 200.0, vp.y * 0.5 - 40.0, 400.0, 62.0))
 			_text(Vector2(0, vp.y * 0.5 + 4.0), "Yeniden doğuluyor: %d" % ceili(me.respawn_timer), 32, Palette.HUD_TEXT, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 
+	# 3-2-1 maç başlangıç geri sayımı
+	if ctf.winner == -1 and _world.countdown_timer > 0.0:
+		_draw_countdown(vp, top_bottom)
+
 	# maç sonu
 	if ctf.winner != -1:
 		_draw_end_screen(vp)
+
+
+func _draw_countdown(vp: Vector2, top_bottom: float) -> void:
+	var n := ceili(_world.countdown_timer)
+	var obj_idx := clampi(_world.ctf.mode, 0, MODE_OBJECTIVES.size() - 1)
+	var subtitle: String = MODE_OBJECTIVES[obj_idx]
+	var pw := minf(480.0, vp.x - 32.0)
+	var ph := 148.0
+	var px := vp.x * 0.5 - pw * 0.5
+	var py := clampf(vp.y * 0.5 - ph * 0.5, top_bottom + 12.0, maxf(top_bottom + 12.0, vp.y - ph - 24.0))
+	_panel(Rect2(px, py, pw, ph))
+	_canvas.draw_rect(Rect2(px, py, pw, ph), Color("#facc15", 0.7), false, 2.0)
+	_text(Vector2(px, py + 86.0), str(n), 80, Color("#fde047"), pw, HORIZONTAL_ALIGNMENT_CENTER)
+	var sub_font := 16 if pw < 380.0 else 19
+	_text(Vector2(px + 12.0, py + 126.0), subtitle, sub_font, Palette.HUD_TEXT, pw - 24.0, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## Sağ alt canlı taktik mini-harita: duvarlar, portallar, şifa/rün küreleri, bayraklar ve oyuncular (gizli düşmanlar saklanır).
@@ -323,6 +364,39 @@ func _draw_edge_arrows(vp: Vector2) -> void:
 		_text(p + Vector2(-40, ARROW_SIZE * 1.3 + 16.0), t[2], 13, Palette.HUD_TEXT, 80.0, HORIZONTAL_ALIGNMENT_CENTER)
 
 
+static func _end_screen_layout(vp_y: float, row_count: int, touch: bool) -> Dictionary:
+	var max_bottom := vp_y - 126.0
+	var show_hint := not touch
+	var compact := vp_y < 540.0
+	var min_y0 := 8.0 if compact else 16.0
+	var avail_h := maxf(max_bottom - min_y0, 80.0)
+	var title_size := 30 if compact else 44
+	var title_y_off := 34.0 if compact else 52.0
+	var score_size := 17 if compact else 22
+	var score_y_off := 55.0 if compact else 80.0
+	var col_y_off := 76.0 if compact else 112.0
+	var footer_h := (28.0 if compact else 44.0) if show_hint else (10.0 if compact else 18.0)
+	var count := maxi(row_count, 1)
+	var row_h := clampf((avail_h - col_y_off - footer_h) / float(count), 14.0, 34.0)
+	var h := col_y_off + float(row_count) * row_h + footer_h
+	if h > avail_h:
+		var scale := avail_h / maxf(h, 1.0)
+		title_y_off *= scale
+		score_y_off *= scale
+		col_y_off *= scale
+		footer_h *= scale
+		row_h *= scale
+		h = avail_h
+	var row_font := clampi(int(row_h * 0.56), 10, 18)
+	var y0 := clampf((max_bottom - h) * 0.5, min_y0, maxf(min_y0, max_bottom - h))
+	return {
+		"y0": y0, "h": h, "row_h": row_h, "row_font": row_font,
+		"title_size": title_size, "title_y_off": title_y_off,
+		"score_size": score_size, "score_y_off": score_y_off,
+		"col_y_off": col_y_off, "show_hint": show_hint, "compact": compact,
+	}
+
+
 ## Maç sonu: kazanan, oyuncu tablosu ve şaka ödülleri (herkese bir ödül).
 func _draw_end_screen(vp: Vector2) -> void:
 	var ctf := _world.ctf
@@ -339,28 +413,34 @@ func _draw_end_screen(vp: Vector2) -> void:
 		var fa: Fighter = _world.fighters[a]
 		var fb: Fighter = _world.fighters[b]
 		return fa.team < fb.team or (fa.team == fb.team and a < b))
-	var h := 172.0 + ids.size() * 34.0
-	var y0 := maxf(vp.y * 0.5 - h * 0.5, 16.0)
+	var lay := _end_screen_layout(vp.y, ids.size(), Palette.is_touch_device())
+	var y0: float = lay.y0
+	var h: float = lay.h
+	var row_h: float = lay.row_h
+	var row_font: int = lay.row_font
 	_panel(Rect2(x0, y0, w, h))
-	_text(Vector2(0, y0 + 52.0), msg, 44, col, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(0, y0 + 80.0), "%d – %d" % [ctf.score[0], ctf.score[1]], 22, Palette.HUD_TEXT_DIM, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(0, y0 + float(lay.title_y_off)), msg, int(lay.title_size), col, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(0, y0 + float(lay.score_y_off)), "%d – %d" % [ctf.score[0], ctf.score[1]], int(lay.score_size), Palette.HUD_TEXT_DIM, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 	var cols := [["OYUNCU", 0.0], ["ÖLDÜRME", 0.29], ["ÖLÜM", 0.42], ["HASAR", 0.52], ["SAYI", 0.62], ["ÖDÜL", 0.71]]
-	var y := y0 + 112.0
+	var y := y0 + float(lay.col_y_off)
+	var hdr_font := 12 if lay.compact else 14
 	for c in cols:
-		_text(Vector2(x0 + 20.0 + (w - 40.0) * c[1], y), c[0], 14, Palette.HUD_TEXT_DIM)
+		_text(Vector2(x0 + 20.0 + (w - 40.0) * c[1], y), c[0], hdr_font, Palette.HUD_TEXT_DIM)
 	var awards := _awards(ids)
+	var stripe_h := maxf(row_h - 6.0, 10.0)
 	for id in ids:
-		y += 34.0
+		y += row_h
 		var f: Fighter = _world.fighters[id]
 		var st := _world.stats_of(id)
 		var label_name := String(_player_names.get(id, "SEN" if id == _player_id else "Kukla"))
 		var who := (label_name + (" (sen)" if id == _player_id and _player_names.has(id) else "") + " · " + str(f.def.name))
 		var vals := [who, str(st.kills), str(st.deaths), str(st.damage), str(st.captures), awards.get(id, "")]
-		_canvas.draw_rect(Rect2(x0 + 12.0, y - 22.0, 4.0, 28.0), _team_color(f.team))
+		_canvas.draw_rect(Rect2(x0 + 12.0, y - stripe_h + 4.0, 4.0, stripe_h), _team_color(f.team))
 		var tc := Palette.HUD_TEXT if id != _player_id else Color("#fde68a")
 		for i in cols.size():
-			_text(Vector2(x0 + 20.0 + (w - 40.0) * cols[i][1], y), vals[i], 18, tc)
-	_text(Vector2(0, y0 + h - 14.0), "R: rövanş", 20, Color.WHITE, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
+			_text(Vector2(x0 + 20.0 + (w - 40.0) * cols[i][1], y), vals[i], row_font, tc)
+	if lay.show_hint:
+		_text(Vector2(0, y0 + h - 12.0), "R: rövanş", 16 if lay.compact else 20, Color.WHITE, vp.x, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## İstatistikten ödüller: her ödül en iyi tek oyuncuya (zaten ödül alan atlanır); kalanlar teselli ödülü alır.

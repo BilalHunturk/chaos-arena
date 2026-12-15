@@ -6,6 +6,7 @@ extends CanvasLayer
 signal team_picked(team: int)
 signal map_picked(map_idx: int)
 signal mode_picked(mode_idx: int)
+signal fill_bots_toggled(enabled: bool)
 signal loadout_requested()
 signal start_requested()
 signal rematch_requested()
@@ -26,7 +27,9 @@ var _red_list := Label.new()
 var _map_opt := OptionButton.new()
 var _mode_opt := OptionButton.new()
 var _start_btn := Button.new()
-var _host_controls := HBoxContainer.new()
+var _fill_bots_cb := CheckBox.new()
+var _host_controls := VBoxContainer.new()
+var _room_code := ""
 var _post_summary_lbl := Label.new()
 var _post_host_box := HBoxContainer.new()
 var _post_solo_box := HBoxContainer.new()
@@ -53,6 +56,7 @@ func sync(room: NetRoom, local_id: int, is_networked: bool) -> void:
 	_lobby_panel.visible = (room.state == NetRoom.STATE_LOBBY)
 	_post_panel.visible = (room.state == NetRoom.STATE_POST)
 
+	_room_code = room.code
 	_code_label.text = "ODA KODU: %s" % room.code
 	var b_lines: PackedStringArray = []
 	var r_lines: PackedStringArray = []
@@ -77,6 +81,7 @@ func sync(room: NetRoom, local_id: int, is_networked: bool) -> void:
 		_map_opt.select(room.map_index)
 	if _mode_opt.selected != room.mode_index and room.mode_index >= 0 and room.mode_index < _mode_opt.item_count:
 		_mode_opt.select(room.mode_index)
+	_fill_bots_cb.set_pressed_no_signal(room.fill_bots)
 	_host_controls.visible = is_host
 	_post_host_box.visible = is_host
 	_post_solo_box.visible = false
@@ -121,10 +126,10 @@ func _build_lobby() -> void:
 	style.set_content_margin_all(10)
 	_lobby_panel.add_theme_stylebox_override("panel", style)
 	_lobby_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_lobby_panel.offset_left = -360
+	_lobby_panel.offset_left = -376 if OS.has_feature("web") else -360
 	_lobby_panel.offset_right = -12
-	_lobby_panel.offset_top = 12
-	_lobby_panel.offset_bottom = 260
+	_lobby_panel.offset_top = 56
+	_lobby_panel.offset_bottom = 324
 	add_child(_lobby_panel)
 
 	var v := VBoxContainer.new()
@@ -132,6 +137,7 @@ func _build_lobby() -> void:
 	_lobby_panel.add_child(v)
 
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
 	_code_label.text = "ODA KODU: ----"
 	_code_label.add_theme_font_size_override("font_size", 18)
 	_code_label.add_theme_color_override("font_color", Color("#fde047"))
@@ -140,8 +146,14 @@ func _build_lobby() -> void:
 	var copy_btn := Button.new()
 	copy_btn.text = "Kopyala"
 	copy_btn.focus_mode = Control.FOCUS_NONE
-	copy_btn.pressed.connect(func(): DisplayServer.clipboard_set(_code_label.text.replace("ODA KODU: ", "")))
+	copy_btn.pressed.connect(func(): DisplayServer.clipboard_set(_room_code if _room_code != "" else _code_label.text.replace("ODA KODU: ", "")))
 	head.add_child(copy_btn)
+	if OS.has_feature("web"):
+		var invite_btn := Button.new()
+		invite_btn.text = "Davet Linki"
+		invite_btn.focus_mode = Control.FOCUS_NONE
+		invite_btn.pressed.connect(_copy_invite_link)
+		head.add_child(invite_btn)
 	v.add_child(head)
 
 	var tip := Label.new()
@@ -183,24 +195,31 @@ func _build_lobby() -> void:
 	act.add_child(lo_btn)
 	v.add_child(act)
 
-	# Ev sahibi kontrolleri: Mod + Harita seçimi + Maçı Başlat
+	# Ev sahibi kontrolleri: Mod + Harita seçimi + Maçı Başlat + Botlarla Doldur
 	_host_controls.add_theme_constant_override("separation", 6)
+	var host_row := HBoxContainer.new()
+	host_row.add_theme_constant_override("separation", 6)
 	_mode_opt.focus_mode = Control.FOCUS_NONE
 	for mn in CtfRules.MODE_NAMES:
 		_mode_opt.add_item(mn)
 	_mode_opt.item_selected.connect(func(i: int): mode_picked.emit(i))
-	_host_controls.add_child(_mode_opt)
+	host_row.add_child(_mode_opt)
 	_map_opt.focus_mode = Control.FOCUS_NONE
 	_map_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for lbl in MAP_LABELS:
 		_map_opt.add_item(lbl)
 	_map_opt.item_selected.connect(func(i: int): map_picked.emit(i))
-	_host_controls.add_child(_map_opt)
+	host_row.add_child(_map_opt)
 	_start_btn.text = "BAŞLAT"
 	_start_btn.focus_mode = Control.FOCUS_NONE
 	_start_btn.modulate = Color("#86efac")
 	_start_btn.pressed.connect(func(): start_requested.emit())
-	_host_controls.add_child(_start_btn)
+	host_row.add_child(_start_btn)
+	_host_controls.add_child(host_row)
+	_fill_bots_cb.text = "Botlarla Doldur (3v3)"
+	_fill_bots_cb.focus_mode = Control.FOCUS_NONE
+	_fill_bots_cb.toggled.connect(func(on: bool): fill_bots_toggled.emit(on))
+	_host_controls.add_child(_fill_bots_cb)
 	v.add_child(_host_controls)
 
 	var leave_btn := Button.new()
@@ -208,6 +227,18 @@ func _build_lobby() -> void:
 	leave_btn.focus_mode = Control.FOCUS_NONE
 	leave_btn.pressed.connect(func(): leave_requested.emit())
 	v.add_child(leave_btn)
+
+
+func _copy_invite_link() -> void:
+	if not OS.has_feature("web") or _room_code == "":
+		return
+	var raw_origin: Variant = JavaScriptBridge.eval("window.location.origin || ''")
+	var origin := (raw_origin as String).strip_edges().trim_suffix("/") if raw_origin is String else ""
+	if origin == "":
+		return
+	var url := "%s/?oda=%s" % [origin, _room_code]
+	DisplayServer.clipboard_set(url)
+	JavaScriptBridge.eval("navigator.clipboard && navigator.clipboard.writeText(%s).catch(function(){})" % JSON.stringify(url))
 
 
 func _build_post() -> void:
