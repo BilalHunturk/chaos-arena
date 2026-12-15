@@ -67,13 +67,16 @@ func test_match_countdown_freezes_world_preserves_swap_window_and_emits_match_st
 	assert_near(f.pos.x, start_pos.x, 0.01, "geri sayımda hareket kilitli")
 	assert_near(w.ctf.time_left, start_time, 0.001, "geri sayımda maç saati akmaz")
 	assert_near(f.swap_window, 3.0, 0.01, "geri sayımda swap_window azalmaz")
-	var started := false
+	var r_cd := w.request_fighter_loadout(1, &"archer", &"volley", &"vault", false)
+	assert_true(r_cd.applied and not r_cd.queued, "geri sayımda anında karakter değişebilir")
+	assert_eq(f.char_id, &"archer")
+	var match_start_count := 0
 	for i in 40:
 		w.step({})
 		for ev in w.events:
 			if ev.type == "match_start":
-				started = true
-	assert_true(started, "geri sayım bitince match_start olayı")
+				match_start_count += 1
+	assert_eq(match_start_count, 1, "geri sayım bitince match_start tam bir kez tetiklenir")
 	assert_near(w.countdown_timer, 0.0, 0.001)
 
 
@@ -114,4 +117,60 @@ func test_allow_anytime_invalid_requests_and_center_flag_lock():
 	# Varsayılan start_countdown() süresi MATCH_COUNTDOWN (3.0) olur
 	w.start_countdown()
 	assert_near(w.countdown_timer, Tuning.MATCH_COUNTDOWN, 0.001)
+
+
+func test_swap_to_wider_char_resolves_wall_overlap_and_handles_narrow_shaft():
+	# 1) 1-karo kalınlığındaki duvara bitişik blade -> earth değişimi duvarın içinden geçmeden itilir
+	make_world(true)
+	var f := put(1, 0, &"blade", WALL_RIGHT + 19.0)
+	assert_true(not w.map.rect_hits_solid(f.rect()))
+	var r := w.request_fighter_loadout(1, &"earth", &"wall", &"orbit", false)
+	assert_true(r.applied and not r.queued, "duvar yanında earth değişimi uygulanır")
+	assert_eq(f.char_id, &"earth")
+	assert_true(not w.map.rect_hits_solid(f.rect()), "swap sonrası katı duvarla çakışma olmamalı")
+	assert_true(f.rect().position.x >= float(WALL_RIGHT) - 0.01, "1-karo duvarın öbür tarafına geçmemeli")
+
+	# 2) Dar 2-karoluk (64px) şaftta 76px earth sığmaz: normalde sıraya alır, allow_anytime reddeder
+	var rows: Array[String] = []
+	for y in 14:
+		var row := ""
+		for x in 40:
+			var c := "."
+			if y == 0 or y == 13 or x == 0 or x == 39:
+				c = "#"
+			elif (x == 18 or x == 21) and y >= 8:
+				c = "#"
+			elif y == 12 and x == 2:
+				c = "b"
+			elif y == 12 and x == 37:
+				c = "r"
+			row += c
+		rows.append(row)
+	w = World.new(MapData.from_text("\n".join(rows)))
+	var sf := put(1, 0, &"blade", 20.0 * 32.0)  # x=640, duvarlar x=608 (19*32) ve x=672 (21*32) → 64px boşluk
+	assert_true(not w.map.rect_hits_solid(sf.rect()))
+	var r_q := w.request_fighter_loadout(1, &"earth", &"wall", &"orbit", false)
+	assert_true(not r_q.applied and r_q.queued, "dar şaftta earth sıraya alınır")
+	assert_eq(sf.char_id, &"blade")
+	assert_eq(sf.pending_char_id, &"earth")
+	assert_true(not w.map.rect_hits_solid(sf.rect()))
+	var r_ref := w.request_fighter_loadout(1, &"earth", &"wall", &"orbit", true)
+	assert_true(not r_ref.applied and not r_ref.queued, "allow_anytime dar şaftta sığmayan swap'ı reddeder")
+	assert_eq(sf.char_id, &"blade")
+
+	# 3) Ölü dövüşçüde apply_character_swap canı sıfırdan yukarı çekmez
+	w.apply_damage(sf, 999, null, Vector2.RIGHT, &"combo")
+	assert_true(not sf.alive)
+	assert_eq(sf.hp, 0)
+	sf.apply_character_swap(&"chain", &"hook", &"whirl")
+	assert_eq(sf.hp, 0, "ölü dövüşçüde hp 0 kalmalı")
+
+	# 4) Alev İzi (flame_dash) bitişinde swap_window kilitlenir
+	make_world()
+	var ff := put(1, 0, &"blade", 300)
+	ff.add_ferman(&"flame_dash")
+	assert_near(ff.swap_window, 3.0, 0.01)
+	w.step({1: press(false, false, Vector2.ZERO, Vector2.RIGHT, true)})
+	run(Tuning.DASH_TIME + 0.05)
+	assert_near(ff.swap_window, 0.0, 0.001, "flame_dash hasar izi bırakınca swap_window kilitlenir")
 

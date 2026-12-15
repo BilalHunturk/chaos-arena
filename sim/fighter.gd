@@ -147,7 +147,8 @@ func apply_character_swap(new_char: StringName, s1: StringName, s2: StringName) 
 	char_id = new_char
 	def = CharacterDefs.get_def(new_char)
 	set_loadout(s1, s2)
-	hp = max_hp()
+	if alive:
+		hp = max_hp()
 	attack_cd = 0.0
 	special_cd = 0.0
 	special2_cd = 0.0

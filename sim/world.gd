@@ -90,6 +90,17 @@ func request_fighter_loadout(id: int, char_id: StringName, s1: StringName, s2: S
 	var slot1: StringName = s1 if pool.has(s1) else defaults[0]
 	var slot2: StringName = s2 if pool.has(s2) and s2 != slot1 else (defaults[1] if defaults[1] != slot1 else defaults[0])
 	if allow_anytime or (f.alive and f.swap_window > 0.0 and f.carrying == -1):
+		if f.alive:
+			var new_size: Vector2 = CharacterDefs.get_def(char_id).body_size
+			var resolved := _resolve_swap_pos(f, new_size)
+			if resolved == Vector2.INF:
+				if allow_anytime:
+					return {"applied": false, "queued": false}
+				f.pending_char_id = char_id
+				f.pending_slot1 = slot1
+				f.pending_slot2 = slot2
+				return {"applied": false, "queued": true}
+			f.pos = resolved
 		f.apply_character_swap(char_id, slot1, slot2)
 		f.pending_char_id = &""
 		f.pending_slot1 = &""
@@ -99,6 +110,41 @@ func request_fighter_loadout(id: int, char_id: StringName, s1: StringName, s2: S
 	f.pending_slot1 = slot1
 	f.pending_slot2 = slot2
 	return {"applied": false, "queued": true}
+
+
+func _swap_rect_blocked(p: Vector2, sz: Vector2, blockers: Array[Rect2]) -> bool:
+	var r := Rect2(p.x - sz.x * 0.5, p.y - sz.y, sz.x, sz.y)
+	if map.rect_hits_solid(r):
+		return true
+	for b in blockers:
+		if r.intersects(b):
+			return true
+	return false
+
+
+func _resolve_swap_pos(f: Fighter, new_size: Vector2) -> Vector2:
+	var blockers := blockers_for(f)
+	if not _swap_rect_blocked(f.pos, new_size, blockers):
+		return f.pos
+	var old_size := f.size()
+	var max_dx := ceili(maxf(0.0, new_size.x - old_size.x) * 0.5) + 1
+	var max_dy := ceili(maxf(0.0, new_size.y - old_size.y)) + 1
+	for dx in range(1, max_dx + 1):
+		for sign_x in [-1.0, 1.0]:
+			var cand := f.pos + Vector2(sign_x * float(dx), 0.0)
+			if not _swap_rect_blocked(cand, new_size, blockers):
+				return cand
+	for dy in range(1, max_dy + 1):
+		var cand := f.pos + Vector2(0.0, float(dy))
+		if not _swap_rect_blocked(cand, new_size, blockers):
+			return cand
+	for dy in range(1, max_dy + 1):
+		for dx in range(1, max_dx + 1):
+			for sign_x in [-1.0, 1.0]:
+				var cand := f.pos + Vector2(sign_x * float(dx), float(dy))
+				if not _swap_rect_blocked(cand, new_size, blockers):
+					return cand
+	return Vector2.INF
 
 
 func step(inputs: Dictionary) -> void:
@@ -130,6 +176,7 @@ func step(inputs: Dictionary) -> void:
 		if f.just_slammed:
 			Combat.spawn_fissure_waves(self, f)
 		if f.just_flame_dash:
+			f.swap_window = 0.0
 			hazards.append({
 				"id": new_entity_id(), "kind": "flame_trail", "owner_id": f.id, "team": f.team,
 				"a": f.dash_start_pos, "b": f.center(), "timer": 1.6, "max_timer": 1.6,
