@@ -32,7 +32,7 @@ var _status_color := Color.TRANSPARENT
 
 
 func _init() -> void:
-	layer = 12
+	layer = 22
 
 
 func _ready() -> void:

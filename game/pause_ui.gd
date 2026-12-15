@@ -123,7 +123,7 @@ func sync_swap_badge(swap_window: float, pending_char: StringName, allow_anytime
 		next_state = _BADGE_GOLD
 		next_text = "Karakter (%.1fs)" % sw
 		next_modal_text = "Karakter / Yetenek (%.1fs)" % sw
-	elif pending_char != &"":
+	elif not allow_anytime and pending_char != &"":
 		var cname := _char_display_name(pending_char)
 		next_state = _BADGE_PENDING
 		next_text = "Sonraki: %s" % cname
