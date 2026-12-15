@@ -1,14 +1,15 @@
 extends Node2D
-## Ana oyun yöneticisi: Tek Kişilik Antrenman, Ev Sahibi (Host), İstemci (Join) ve
-## Ekransız Sunucu (Dedicated: `-- --server --port=7777`) modlarının tamamını yönetir.
+## Ana oyun yöneticisi: Hızlı Maç (Botlarla), Serbest Antrenman, Ev Sahibi (Host), İstemci (Join),
+## Açık Odalar (LAN/PWA) ve Ekransız Sunucu (Dedicated) modlarının tamamını yönetir.
 
 const MAPS := ["res://maps/arena_04.txt", "res://maps/arena_03.txt", "res://maps/arena_02.txt"]
 const PLAYER_ID := 1
 const PLAYER_TEAM := 0
 const DUMMIES := {11: &"chain", 12: &"earth", 13: &"blade"}
+const SOLO_BOT_ID_BASE := 101
 const DEMO_START := 1.0
 const DEMO_INTERVAL := 0.3
-const CHAR_KEYS := {KEY_F1: &"chain", KEY_F2: &"earth", KEY_F3: &"blade", KEY_F5: &"archer"}
+const CHAR_KEYS := {KEY_F1: &"chain", KEY_F2: &"earth", KEY_F3: &"blade", KEY_F4: &"archer"}
 const DUMMY_PATROL_PERIOD := 3.0
 const DUMMY_JUMP_EVERY := 2.2
 const DUMMY_DASH_EVERY := 5.0
@@ -18,6 +19,11 @@ var world: World
 var interp := RenderInterp.new()
 var keyboard := KeyboardInput.new()
 var net: NetSession
+var lan_discovery := LanDiscovery.new()
+var room_browser: RoomBrowser
+var settings := SettingsStore.new()
+var settings_ui: SettingsUi
+var pause_ui: PauseUi
 var background: Background
 var view: WorldView
 var hud: Hud
@@ -29,10 +35,14 @@ var touch_controls: TouchControls
 var ferman_ui: FermanUi
 var sfx: Sfx
 var camera: Camera2D
+
 var player_char: StringName = &"chain"
 var local_id := PLAYER_ID
+var solo_player_name := "Oyuncu"
 var map_index := 0
 var mode_index := CtfRules.MODE_CTF
+var quick_team_size := 3
+var training_mode := true
 var dummy_mode := 0
 var dedicated_mode := false
 var demo_attacks := 0
@@ -40,6 +50,15 @@ var demo_special := false
 var demo_aim := Vector2.RIGHT
 var _demo_time := 0.0
 var _demo_fired := 0
+var _solo_bot_ids: Array[int] = []
+var _solo_names := {}
+var _pending_initial_loadout := false
+
+var _web_health_http: HTTPRequest
+var _web_health_in_flight := false
+var _web_create_http: HTTPRequest
+var _web_create_in_flight := false
+var _web_create_pending_name := "Oyuncu"
 
 
 func _ready() -> void:
@@ -49,6 +68,8 @@ func _ready() -> void:
 	net.world_rebuilt.connect(_on_net_world_rebuilt)
 	net.status_message.connect(_on_net_status)
 	net.disconnected.connect(_on_net_disconnected)
+	net.loadout_feedback.connect(_on_net_loadout_feedback)
+	net.idle_timeout_reached.connect(_on_idle_timeout)
 	add_child(net)
 
 	var args := OS.get_cmdline_user_args()
@@ -58,6 +79,9 @@ func _ready() -> void:
 	var cli_code := ""
 	var cli_name := "Oyuncu"
 	var cli_port := 7777
+	var cli_room_name := ""
+	var cli_private := false
+	var cli_idle_exit := 0.0
 	var cli_solo := false
 	for a in args:
 		if a == "--server":
@@ -66,6 +90,8 @@ func _ready() -> void:
 			cli_host = true
 		elif a == "--solo":
 			cli_solo = true
+		elif a == "--private":
+			cli_private = true
 		elif a.begins_with("--join="):
 			cli_join = a.substr(7)
 		elif a.begins_with("--code="):
@@ -74,6 +100,14 @@ func _ready() -> void:
 			cli_name = a.substr(7)
 		elif a.begins_with("--port="):
 			cli_port = int(a.substr(7))
+		elif a.begins_with("--room-name="):
+			cli_room_name = a.substr(12)
+		elif a.begins_with("--map="):
+			map_index = clampi(int(a.substr(6)), 0, MAPS.size() - 1)
+		elif a.begins_with("--mode="):
+			mode_index = clampi(int(a.substr(7)), CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
+		elif a.begins_with("--idle-exit="):
+			cli_idle_exit = maxf(float(a.substr(12)), 0.0)
 		elif a.begins_with("--char=") and CharacterDefs.IDS.has(StringName(a.substr(7))):
 			player_char = StringName(a.substr(7))
 		elif a == "--demo-special":
@@ -88,13 +122,17 @@ func _ready() -> void:
 
 	if cli_server:
 		dedicated_mode = true
-		var err := net.start_dedicated(cli_port, map_index, cli_code)
+		var err := net.start_dedicated(cli_port, map_index, cli_code, cli_room_name, mode_index, cli_private, cli_idle_exit)
 		if err != OK:
 			push_error("Sunucu başlatılamadı (port %d): %d" % [cli_port, err])
 			get_tree().quit(1)
 			return
-		print("KAOS_SERVER_READY port=%d code=%s" % [cli_port, net.room.code])
+		lan_discovery.start_advertising()
+		print("KAOS_SERVER_READY port=%d code=%s" % [net.active_port, net.room.code])
 		return
+
+	settings.load_from()
+	settings.changed.connect(_apply_settings)
 
 	KeyboardInput.ensure_actions()
 	RenderingServer.set_default_clear_color(Palette.BACKGROUND)
@@ -122,25 +160,53 @@ func _ready() -> void:
 	lobby_ui.team_picked.connect(func(t: int): net.request_team(t))
 	lobby_ui.map_picked.connect(func(i: int): net.request_map(i))
 	lobby_ui.mode_picked.connect(func(i: int): net.request_mode(i))
-	lobby_ui.loadout_requested.connect(func(): loadout_panel.toggle())
+	lobby_ui.fill_bots_toggled.connect(func(enabled: bool): net.request_fill_bots(enabled))
+	lobby_ui.loadout_requested.connect(_toggle_loadout_panel)
 	lobby_ui.start_requested.connect(func(): net.request_start_match())
 	lobby_ui.rematch_requested.connect(func(): net.request_start_match())
 	lobby_ui.shuffle_rematch_requested.connect(func(): net.request_shuffle_and_rematch())
 	lobby_ui.return_lobby_requested.connect(func(): net.request_return_lobby())
 	lobby_ui.leave_requested.connect(_return_to_menu)
-	lobby_ui.solo_rematch_requested.connect(_new_offline_match)
+	lobby_ui.solo_rematch_requested.connect(_restart_offline_match)
 	lobby_ui.solo_next_mode_requested.connect(func():
 		mode_index = (mode_index + 1) % CtfRules.MODE_NAMES.size()
-		_new_offline_match()
+		_restart_offline_match()
 		hud.notify("Mod: %s" % CtfRules.MODE_NAMES[mode_index], Color("#fde047"))
 	)
 	add_child(lobby_ui)
 
+	room_browser = RoomBrowser.new()
+	room_browser.rooms_changed.connect(func(rooms: Array):
+		if menu_ui != null:
+			menu_ui.set_rooms(rooms)
+	)
+	add_child(room_browser)
+
 	menu_ui = MenuUi.new()
-	menu_ui.solo_requested.connect(_start_solo)
+	menu_ui.quick_match_requested.connect(_start_quick_match)
+	menu_ui.training_requested.connect(_start_training)
 	menu_ui.host_requested.connect(_start_host)
+	menu_ui.web_create_room_requested.connect(_start_web_create_room)
 	menu_ui.join_requested.connect(_start_join)
+	menu_ui.refresh_rooms_requested.connect(func(): room_browser.refresh_now())
+	menu_ui.settings_requested.connect(func(): settings_ui.open())
+	menu_ui.loadout_requested.connect(_toggle_loadout_panel)
 	add_child(menu_ui)
+	menu_ui.set_selected_char(player_char)
+
+	pause_ui = PauseUi.new()
+	pause_ui.pause_requested.connect(_open_pause_menu)
+	pause_ui.resume_requested.connect(func(): pass)
+	pause_ui.loadout_requested.connect(_toggle_loadout_panel)
+	pause_ui.settings_requested.connect(func(): settings_ui.open())
+	pause_ui.restart_requested.connect(_restart_offline_match)
+	pause_ui.return_lobby_requested.connect(func(): net.request_return_lobby())
+	pause_ui.quit_to_menu_requested.connect(_return_to_menu)
+	add_child(pause_ui)
+
+	settings_ui = SettingsUi.new()
+	settings_ui.bind_store(settings)
+	add_child(settings_ui)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
@@ -149,38 +215,162 @@ func _ready() -> void:
 	ferman_ui.ferman_chosen.connect(_on_ferman_chosen)
 	add_child(ferman_ui)
 
-	_new_offline_match()
+	_apply_settings()
+	solo_player_name = cli_name
+	training_mode = true
+	dummy_mode = 0
+	_build_offline_world(false)
+
 	if cli_host:
-		_start_host(cli_name, cli_port, cli_code)
+		_start_host(cli_name, cli_room_name, map_index, mode_index, cli_private, cli_port, cli_code)
 	elif cli_join != "":
 		_start_join(cli_name, cli_join, cli_code)
 	elif cli_solo or demo_attacks > 0:
-		menu_ui.hide_menu()
+		_hide_menu()
 	else:
+		_show_menu()
+
+
+func _exit_tree() -> void:
+	if lan_discovery != null:
+		lan_discovery.stop_advertising()
+	if room_browser != null:
+		room_browser.stop_browsing()
+
+
+func _apply_settings() -> void:
+	settings.apply_audio_and_display()
+	if view != null:
+		view.shake_scale = settings.screen_shake
+	if hud != null:
+		hud.show_minimap = settings.show_minimap
+		hud.dev_mode = settings.dev_mode
+	if tuning_panel != null:
+		tuning_panel.dev_enabled = settings.dev_mode
+	if touch_controls != null:
+		touch_controls.button_scale = settings.touch_scale
+		touch_controls.aim_assist_strength = settings.aim_assist
+		touch_controls.apply_mode(settings.touch_mode)
+
+
+func _show_menu(msg := "", is_error := false) -> void:
+	if pause_ui != null:
+		pause_ui.close_pause()
+		pause_ui.set_hud_visible(false)
+	if loadout_panel != null and loadout_panel.is_open():
+		loadout_panel.toggle()
+	if menu_ui != null:
 		menu_ui.show_menu()
+		if msg != "":
+			menu_ui.set_status(msg, is_error)
+	if room_browser != null:
+		room_browser.start_browsing()
+	if OS.has_feature("web"):
+		_check_web_health()
+	_sync_swap_ui()
 
 
-func _start_solo(_pname := "") -> void:
-	net.leave()
-	lobby_ui.hide_all()
-	menu_ui.hide_menu()
-	local_id = PLAYER_ID
-	_new_offline_match()
+func _hide_menu() -> void:
+	if menu_ui != null:
+		menu_ui.hide_menu()
+	if pause_ui != null:
+		pause_ui.set_hud_visible(true)
+	if room_browser != null:
+		room_browser.stop_browsing()
+	_sync_swap_ui()
 
 
-func _start_host(pname: String, port: int, fixed_code := "") -> void:
-	var err := net.host_room(port, pname, map_index, fixed_code)
-	if err != OK:
-		menu_ui.show_menu()
-		menu_ui.set_status("Port %d açılamadı (hata %d). Başka port deneyin." % [port, err], true)
+func _open_pause_menu() -> void:
+	if menu_ui.is_open() or settings_ui.is_open():
 		return
-	menu_ui.hide_menu()
-	hud.notify("Oda açıldı! Kod: %s (Port %d)" % [net.room.code, port], Color("#fde047"))
+	if loadout_panel.is_open():
+		loadout_panel.toggle()
+	var is_net := net.is_networked()
+	var is_host_user := net.is_host() or (is_net and net.room.host_id == local_id)
+	var in_match := is_net and net.room.state == NetRoom.STATE_MATCH
+	pause_ui.open_pause(is_net, is_host_user, in_match)
+
+
+func _toggle_loadout_panel() -> void:
+	if pause_ui != null and pause_ui.is_pause_open():
+		pause_ui.close_pause()
+	loadout_panel.toggle()
+	_sync_swap_ui()
+
+
+func _start_quick_match(pname: String, map_idx: int, mode_idx: int, team_size: int) -> void:
+	net.leave()
+	lan_discovery.stop_advertising()
+	_pending_initial_loadout = false
+	lobby_ui.hide_all()
+	pause_ui.close_pause()
+	_hide_menu()
+	local_id = PLAYER_ID
+	solo_player_name = pname.strip_edges() if pname.strip_edges() != "" else "Oyuncu"
+	map_index = clampi(map_idx, 0, MAPS.size() - 1)
+	mode_index = clampi(mode_idx, CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
+	quick_team_size = clampi(team_size, 1, 3)
+	training_mode = false
+	dummy_mode = 2
+	_build_offline_world(true)
+
+
+func _start_training(pname: String) -> void:
+	net.leave()
+	lan_discovery.stop_advertising()
+	_pending_initial_loadout = false
+	lobby_ui.hide_all()
+	pause_ui.close_pause()
+	_hide_menu()
+	local_id = PLAYER_ID
+	solo_player_name = pname.strip_edges() if pname.strip_edges() != "" else "Oyuncu"
+	training_mode = true
+	dummy_mode = 0
+	_build_offline_world(false)
+
+
+func _start_host(
+	pname: String,
+	room_name := "",
+	map_idx := -1,
+	mode_idx := -1,
+	is_private := false,
+	port := 7777,
+	fixed_code := ""
+) -> void:
+	if map_idx >= 0:
+		map_index = clampi(map_idx, 0, MAPS.size() - 1)
+	if mode_idx >= 0:
+		mode_index = clampi(mode_idx, CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
+	_pending_initial_loadout = true
+	var err := net.host_room(port, pname, map_index, fixed_code, room_name, mode_index, is_private)
+	if err != OK:
+		_pending_initial_loadout = false
+		_show_menu("Port %d açılamadı (hata %d). Başka port deneyin." % [port, err], true)
+		return
+	lan_discovery.start_advertising()
+	_hide_menu()
+	hud.notify("Oda açıldı! Kod: %s (Port %d)" % [net.room.code, net.active_port], Color("#fde047"))
 
 
 func _start_join(pname: String, url: String, code: String) -> void:
-	var err := net.join_room(url, code, pname)
+	var norm_code := NetRoom.normalize_code(code)
+	var target_url := url.strip_edges()
+	if OS.has_feature("web"):
+		target_url = _resolve_web_join_url(target_url, norm_code)
+	else:
+		if norm_code != "" and (target_url == "" or target_url == MenuUi.DEFAULT_DESKTOP_URL):
+			var lan_url := room_browser.resolve_lan_code(norm_code) if room_browser != null else ""
+			if lan_url != "":
+				target_url = lan_url
+	if target_url == "":
+		menu_ui.set_status("Sunucu adresi veya yerel ağda aktif oda kodu gerekli.", true)
+		return
+	lan_discovery.stop_advertising()
+	_pending_initial_loadout = true
+	var err := net.join_room(target_url, norm_code, pname)
 	if err != OK:
+		_pending_initial_loadout = false
 		menu_ui.set_status("Bağlantı başlatılamadı (hata %d)" % err, true)
 		return
 	menu_ui.set_status("Sunucuya bağlanılıyor...")
@@ -188,23 +378,31 @@ func _start_join(pname: String, url: String, code: String) -> void:
 
 func _return_to_menu() -> void:
 	net.leave()
+	lan_discovery.stop_advertising()
+	_pending_initial_loadout = false
 	lobby_ui.hide_all()
 	local_id = PLAYER_ID
-	_new_offline_match()
-	menu_ui.show_menu()
+	training_mode = true
+	dummy_mode = 0
+	_build_offline_world(false)
+	_show_menu()
+
+
+func _on_idle_timeout() -> void:
+	lan_discovery.stop_advertising()
+	net.leave()
+	get_tree().quit(0)
 
 
 func _on_room_updated(room: NetRoom) -> void:
 	if dedicated_mode:
 		return
 	if menu_ui.is_open() and net.is_networked() and room.players.has(net.local_id):
-		menu_ui.hide_menu()
+		_hide_menu()
 	lobby_ui.sync(room, net.local_id, net.is_networked())
-	var names := {}
-	for id in room.players:
-		names[id] = room.players[id].name
 	if hud:
-		hud.set_lobby_info(names, room.state == NetRoom.STATE_LOBBY)
+		hud.set_lobby_info(net.all_fighter_names(), room.state == NetRoom.STATE_LOBBY)
+	_sync_swap_ui()
 
 
 func _on_net_world_rebuilt(w: World, my_id: int) -> void:
@@ -216,10 +414,10 @@ func _on_net_world_rebuilt(w: World, my_id: int) -> void:
 	interp = net.render_interp if net.render_interp != null else RenderInterp.new()
 	interp.capture(world)
 	view.setup(world, interp, local_id)
-	var names := {}
-	for id in net.room.players:
-		names[id] = net.room.players[id].name
-	hud.setup(world, local_id, names, net.room.state == NetRoom.STATE_LOBBY)
+	hud.training_mode = false
+	hud.setup(world, local_id, net.all_fighter_names(), net.room.state == NetRoom.STATE_LOBBY)
+	if ferman_ui:
+		ferman_ui.hide_offer()
 	if touch_controls:
 		touch_controls.setup(world, local_id)
 	camera.limit_left = 0
@@ -229,8 +427,16 @@ func _on_net_world_rebuilt(w: World, my_id: int) -> void:
 	if world.fighters.has(local_id):
 		camera.position = world.fighters[local_id].center()
 		camera.reset_smoothing()
-	menu_ui.hide_menu()
+	_hide_menu()
 	lobby_ui.sync(net.room, local_id, net.is_networked())
+	if _pending_initial_loadout:
+		_pending_initial_loadout = false
+		if net.room.state == NetRoom.STATE_LOBBY and net.room.players.has(local_id):
+			var p: Dictionary = net.room.players[local_id]
+			var lo := loadout_panel.loadout_for(player_char)
+			if p.char_id != player_char or p.slot1 != lo[0] or p.slot2 != lo[1]:
+				net.request_loadout(player_char, lo[0], lo[1])
+	_sync_swap_ui()
 
 
 func _on_net_status(text: String) -> void:
@@ -241,28 +447,75 @@ func _on_net_status(text: String) -> void:
 func _on_net_disconnected(reason: String) -> void:
 	if dedicated_mode:
 		return
+	lan_discovery.stop_advertising()
+	_pending_initial_loadout = false
 	lobby_ui.hide_all()
 	local_id = PLAYER_ID
-	_new_offline_match()
-	menu_ui.show_menu()
-	menu_ui.set_status(reason, true)
+	training_mode = true
+	dummy_mode = 0
+	_build_offline_world(false)
+	_show_menu(reason, true)
 
 
-func _new_offline_match() -> void:
+func _on_net_loadout_feedback(applied: bool, queued: bool, char_id: StringName) -> void:
+	if dedicated_mode:
+		return
+	_notify_loadout_result(applied, queued, char_id)
+	_sync_swap_ui()
+
+
+func _restart_offline_match() -> void:
+	if training_mode:
+		_build_offline_world(false)
+	else:
+		dummy_mode = 2
+		_build_offline_world(true)
+
+
+func _build_offline_world(start_countdown: bool) -> void:
 	var map := MapData.load_file(MAPS[map_index % MAPS.size()])
 	world = World.new(map, mode_index)
 	if ferman_ui:
 		ferman_ui.hide_offer()
 	if lobby_ui:
 		lobby_ui.hide_all()
+	_solo_bot_ids.clear()
+	_solo_names.clear()
 	var lo: Array[StringName] = loadout_panel.loadout_for(player_char) if loadout_panel else CharacterDefs.default_loadout(player_char)
 	world.add_fighter(PLAYER_ID, PLAYER_TEAM, player_char, lo)
-	for id in DUMMIES:
-		world.add_fighter(id, 1, DUMMIES[id])
+	_solo_names[PLAYER_ID] = solo_player_name
+
+	if training_mode:
+		for id in DUMMIES:
+			world.add_fighter(id, 1, DUMMIES[id])
+			_solo_bot_ids.append(id)
+			_solo_names[id] = "Kukla"
+	else:
+		var next_bot_id := SOLO_BOT_ID_BASE
+		var ally_used := {player_char: true}
+		for _i in range(quick_team_size - 1):
+			var cid := _pick_solo_bot_char(ally_used, next_bot_id)
+			ally_used[cid] = true
+			world.add_fighter(next_bot_id, PLAYER_TEAM, cid)
+			_solo_bot_ids.append(next_bot_id)
+			_solo_names[next_bot_id] = "Bot %d" % (next_bot_id - SOLO_BOT_ID_BASE + 1)
+			next_bot_id += 1
+		var enemy_used := {}
+		for _i in range(quick_team_size):
+			var cid := _pick_solo_bot_char(enemy_used, next_bot_id)
+			enemy_used[cid] = true
+			world.add_fighter(next_bot_id, 1 - PLAYER_TEAM, cid)
+			_solo_bot_ids.append(next_bot_id)
+			_solo_names[next_bot_id] = "Bot %d" % (next_bot_id - SOLO_BOT_ID_BASE + 1)
+			next_bot_id += 1
+		if start_countdown:
+			world.start_countdown()
+
 	interp = RenderInterp.new()
 	interp.capture(world)
 	view.setup(world, interp, PLAYER_ID)
-	hud.setup(world, PLAYER_ID)
+	hud.training_mode = training_mode
+	hud.setup(world, PLAYER_ID, _solo_names, false)
 	if touch_controls:
 		touch_controls.setup(world, PLAYER_ID)
 	camera.limit_left = 0
@@ -271,69 +524,99 @@ func _new_offline_match() -> void:
 	camera.limit_bottom = map.height * Tuning.TILE
 	camera.position = world.fighters[PLAYER_ID].center()
 	camera.reset_smoothing()
+	_sync_swap_ui()
+
+
+static func _pick_solo_bot_char(used: Dictionary, seed_idx: int) -> StringName:
+	for i in CharacterDefs.IDS.size():
+		var cid := CharacterDefs.IDS[(seed_idx + i) % CharacterDefs.IDS.size()]
+		if not used.has(cid):
+			return cid
+	return CharacterDefs.IDS[seed_idx % CharacterDefs.IDS.size()]
+
+
+func _sync_swap_ui() -> void:
+	if dedicated_mode or pause_ui == null or loadout_panel == null:
+		return
+	if menu_ui != null and menu_ui.is_open():
+		pause_ui.sync_swap_badge(0.0, &"", true)
+		loadout_panel.set_match_status(0.0, &"", true)
+		return
+	var allow_anytime := (net.room.state != NetRoom.STATE_MATCH) if net.is_networked() else training_mode
+	var me: Fighter = world.fighters.get(local_id) if world != null else null
+	var sw := me.swap_window if (me != null and me.alive) else 0.0
+	var pending: StringName = me.pending_char_id if me != null else &""
+	pause_ui.sync_swap_badge(sw, pending, allow_anytime)
+	loadout_panel.set_match_status(sw, pending, allow_anytime)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if dedicated_mode or not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	if menu_ui.is_open():
+	if settings_ui.is_open():
 		return
-	if event.physical_keycode == KEY_TAB:
-		loadout_panel.toggle()
-		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_ESCAPE:
+	if menu_ui.is_open():
+		if loadout_panel.is_open() and (event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_TAB):
+			loadout_panel.toggle()
+			get_viewport().set_input_as_handled()
+		return
+	if event.physical_keycode == KEY_ESCAPE:
 		if loadout_panel.is_open():
 			loadout_panel.toggle()
-		elif not net.is_networked():
-			menu_ui.show_menu()
+		elif pause_ui.is_pause_open():
+			pause_ui.close_pause()
+		else:
+			_open_pause_menu()
 		get_viewport().set_input_as_handled()
-	elif event.physical_keycode == KEY_F4:
-		view.debug_hitboxes = not view.debug_hitboxes
-	elif event.physical_keycode == KEY_F9:
-		touch_controls.toggle()
-		hud.notify("Dokunmatik arayüz açık" if touch_controls.enabled else "Dokunmatik arayüz kapalı")
-	elif event.physical_keycode == KEY_M:
-		var muted := not AudioServer.is_bus_mute(0)
-		AudioServer.set_bus_mute(0, muted)
-		hud.notify("Ses kapalı" if muted else "Ses açık")
+		return
+	if event.physical_keycode == KEY_TAB:
+		_toggle_loadout_panel()
+		get_viewport().set_input_as_handled()
+		return
+	if pause_ui.is_pause_open():
+		return
+	if event.physical_keycode == KEY_M:
+		settings.muted = not settings.muted
+		settings.save_to()
+		settings.changed.emit()
+		hud.notify("Ses kapalı" if settings.muted else "Ses açık")
+	elif event.physical_keycode == KEY_F8:
+		if settings.dev_mode:
+			view.debug_hitboxes = not view.debug_hitboxes
+			hud.notify("Vuruş alanları açık" if view.debug_hitboxes else "Vuruş alanları kapalı")
+	elif CHAR_KEYS.has(event.physical_keycode):
+		_switch_character(CHAR_KEYS[event.physical_keycode])
 	elif not net.is_networked():
 		if event.physical_keycode == KEY_R:
-			_new_offline_match()
-		elif event.physical_keycode == KEY_F6:
-			dummy_mode = (dummy_mode + 1) % BOT_MODE_NAMES.size()
-			hud.notify(BOT_MODE_NAMES[dummy_mode])
-		elif event.physical_keycode == KEY_F7:
-			map_index = (map_index + 1) % MAPS.size()
-			_new_offline_match()
-			var mname: String = world.map.map_name if world.map.map_name != "" else String(MAPS[map_index]).get_file().get_basename()
-			hud.notify("Harita: %s" % mname, Color("#fde68a"))
-		elif event.physical_keycode == KEY_F10:
-			mode_index = (mode_index + 1) % CtfRules.MODE_NAMES.size()
-			_new_offline_match()
-			hud.notify("Mod: %s" % CtfRules.MODE_NAMES[mode_index], Color("#fde047"))
-		elif event.physical_keycode == KEY_F11:
-			_offer_ferman_to_local()
-		elif event.physical_keycode == KEY_F8:
-			if world.ctf.halftime_enabled and not world.ctf.sides_swapped:
-				world.ctf.time_left = minf(world.ctf.time_left, Tuning.MATCH_TIME * 0.5)
-				world.ctf.trigger_halftime(world)
-				hud.consume_events()
-				sfx.consume_events(world)
-				interp.capture(world)
-				view.consume_events()
-				camera.position = world.fighters[PLAYER_ID].center()
-				camera.reset_smoothing()
-			else:
-				hud.notify("Bu haritada devre arası zaten geçti veya kapalı")
-		elif CHAR_KEYS.has(event.physical_keycode):
-			_switch_character(CHAR_KEYS[event.physical_keycode])
-	elif CHAR_KEYS.has(event.physical_keycode) and net.room.state == NetRoom.STATE_LOBBY:
-		var cid: StringName = CHAR_KEYS[event.physical_keycode]
-		var lo := loadout_panel.loadout_for(cid)
-		player_char = cid
-		loadout_panel.set_character(cid)
-		tuning_panel.follow_character(cid)
-		net.request_loadout(cid, lo[0], lo[1])
+			_restart_offline_match()
+		elif training_mode or settings.dev_mode:
+			if event.physical_keycode == KEY_F6:
+				dummy_mode = (dummy_mode + 1) % BOT_MODE_NAMES.size()
+				hud.notify(BOT_MODE_NAMES[dummy_mode])
+			elif event.physical_keycode == KEY_F7:
+				map_index = (map_index + 1) % MAPS.size()
+				_restart_offline_match()
+				var mname: String = world.map.map_name if world.map.map_name != "" else String(MAPS[map_index]).get_file().get_basename()
+				hud.notify("Harita: %s" % mname, Color("#fde68a"))
+			elif event.physical_keycode == KEY_F9:
+				if world.ctf.halftime_enabled and not world.ctf.sides_swapped:
+					world.ctf.time_left = minf(world.ctf.time_left, Tuning.MATCH_TIME * 0.5)
+					world.ctf.trigger_halftime(world)
+					hud.consume_events()
+					sfx.consume_events(world)
+					interp.capture(world)
+					view.consume_events()
+					if world.fighters.has(PLAYER_ID):
+						camera.position = world.fighters[PLAYER_ID].center()
+						camera.reset_smoothing()
+				else:
+					hud.notify("Bu haritada devre arası zaten geçti veya kapalı")
+			elif event.physical_keycode == KEY_F10:
+				mode_index = (mode_index + 1) % CtfRules.MODE_NAMES.size()
+				_restart_offline_match()
+				hud.notify("Mod: %s" % CtfRules.MODE_NAMES[mode_index], Color("#fde047"))
+			elif event.physical_keycode == KEY_F11:
+				_offer_ferman_to_local()
 
 
 func _offer_ferman_to_local() -> void:
@@ -358,40 +641,67 @@ func _on_ferman_chosen(ferman_id: StringName) -> void:
 
 func _on_loadout_applied(char_id: StringName, slot1: StringName, slot2: StringName) -> void:
 	player_char = char_id
+	if menu_ui:
+		menu_ui.set_selected_char(char_id)
 	if tuning_panel:
 		tuning_panel.follow_character(char_id)
+	if menu_ui != null and menu_ui.is_open():
+		if world != null and not net.is_networked():
+			world.request_fighter_loadout(PLAYER_ID, char_id, slot1, slot2, true)
+		return
 	if net.is_networked():
 		net.request_loadout(char_id, slot1, slot2)
 		return
-	var me: Fighter = world.fighters.get(PLAYER_ID)
-	if me != null and me.char_id == char_id:
-		me.set_loadout(slot1, slot2)
-		me.special_cd = 0.0
-		me.special2_cd = 0.0
-		hud.notify("%s · %s + %s" % [me.def.name, CharacterDefs.ability_info(slot1).name, CharacterDefs.ability_info(slot2).name])
-	else:
-		_switch_character(char_id, [slot1, slot2])
+	if world != null:
+		var res := world.request_fighter_loadout(PLAYER_ID, char_id, slot1, slot2, training_mode)
+		_notify_loadout_result(bool(res.get("applied", false)), bool(res.get("queued", false)), char_id)
+		_sync_swap_ui()
 
 
 func _switch_character(char_id: StringName, custom_loadout: Array = []) -> void:
 	player_char = char_id
-	var old: Fighter = world.fighters[PLAYER_ID]
-	if old.carrying != -1:
-		world.ctf.on_fighter_died(world, old)
-	world.fighters.erase(PLAYER_ID)
-	var lo: Array = custom_loadout if not custom_loadout.is_empty() else (loadout_panel.loadout_for(char_id) if loadout_panel else CharacterDefs.default_loadout(char_id))
-	world.add_fighter(PLAYER_ID, PLAYER_TEAM, char_id, lo)
+	if menu_ui:
+		menu_ui.set_selected_char(char_id)
 	if tuning_panel:
 		tuning_panel.follow_character(char_id)
 	if loadout_panel:
 		loadout_panel.set_character(char_id)
+	var lo: Array = custom_loadout if not custom_loadout.is_empty() else (loadout_panel.loadout_for(char_id) if loadout_panel else CharacterDefs.default_loadout(char_id))
+	if net.is_networked():
+		net.request_loadout(char_id, lo[0], lo[1])
+		return
+	if world != null:
+		var res := world.request_fighter_loadout(PLAYER_ID, char_id, lo[0], lo[1], training_mode)
+		_notify_loadout_result(bool(res.get("applied", false)), bool(res.get("queued", false)), char_id)
+		_sync_swap_ui()
 
 
-func _physics_process(_delta: float) -> void:
+func _notify_loadout_result(applied: bool, queued: bool, char_id: StringName) -> void:
+	if hud == null:
+		return
+	var cname := String(LoadoutPanel.CHAR_NAMES.get(char_id, String(char_id)))
+	if applied:
+		var lo := loadout_panel.loadout_for(char_id) if loadout_panel != null else CharacterDefs.default_loadout(char_id)
+		hud.notify("%s · %s + %s" % [cname, CharacterDefs.ability_info(lo[0]).name, CharacterDefs.ability_info(lo[1]).name], Color("#86efac"))
+	elif queued:
+		hud.notify("Bir sonraki doğuşta: %s" % cname, Color("#7dd3fc"))
+	else:
+		hud.notify("Şu anda karakter değiştirilemiyor.", Color("#fca5a5"))
+
+
+func _physics_process(delta: float) -> void:
 	if dedicated_mode:
 		net.step_network(InputFrame.empty())
+		lan_discovery.tick_advertise(delta, net.room, net.active_port)
 		return
-	var ui_blocking := menu_ui.is_open() or loadout_panel.is_open()
+	if net.mode == NetSession.MODE_HOST:
+		lan_discovery.tick_advertise(delta, net.room, net.active_port)
+
+	var solo_paused := (not net.is_networked()) and (pause_ui.is_pause_open() or settings_ui.is_open())
+	if solo_paused:
+		return
+
+	var ui_blocking := menu_ui.is_open() or loadout_panel.is_open() or pause_ui.is_pause_open() or settings_ui.is_open()
 	var me: Fighter = world.fighters.get(local_id) if world != null else null
 	var frame := InputFrame.empty()
 	if not ui_blocking and me != null:
@@ -430,11 +740,11 @@ func _physics_process(_delta: float) -> void:
 		var inputs := {PLAYER_ID: frame}
 		if not menu_ui.is_open():
 			if dummy_mode == 1:
-				for id in DUMMIES:
-					inputs[id] = _dummy_input(id)
+				for bid in _solo_bot_ids:
+					inputs[bid] = _dummy_input(bid)
 			elif dummy_mode == 2:
-				for id in DUMMIES:
-					inputs[id] = BotAi.compute_input(world, id)
+				for bid in _solo_bot_ids:
+					inputs[bid] = BotAi.compute_input(world, bid)
 		world.step(inputs)
 		events = world.events
 
@@ -443,11 +753,15 @@ func _physics_process(_delta: float) -> void:
 		if ev.type == "halftime":
 			swapped = true
 		elif ev.type == "ferman_offer":
-			_offer_ferman_to_local()
+			var offer_all := bool(ev.get("all", true))
+			var offer_team := int(ev.get("team", -1))
+			var cur_me: Fighter = world.fighters.get(local_id)
+			if cur_me != null and (offer_all or offer_team == -1 or cur_me.team == offer_team):
+				_offer_ferman_to_local()
 			if not net.is_networked():
-				for bid in DUMMIES:
+				for bid in _solo_bot_ids:
 					var bf: Fighter = world.fighters.get(bid)
-					if bf != null:
+					if bf != null and (offer_all or offer_team == -1 or bf.team == offer_team):
 						var pick := BotAi.pick_ferman_for_bot(bf, world.tick + bid * 71)
 						if pick != &"":
 							bf.add_ferman(pick)
@@ -476,9 +790,140 @@ func _dummy_input(id: int) -> InputFrame:
 func _process(delta: float) -> void:
 	if dedicated_mode or world == null:
 		return
+	_sync_swap_ui()
+	var solo_paused := (not net.is_networked()) and (pause_ui.is_pause_open() or settings_ui.is_open())
+	if solo_paused:
+		return
 	var alpha := Engine.get_physics_interpolation_fraction()
 	view.alpha = alpha
 	view.advance(delta)
 	if world.fighters.has(local_id):
 		var feet := interp.pos_of("f%d" % local_id, alpha)
 		camera.position = feet - Vector2(0, world.fighters[local_id].size().y * 0.5) + view.shake_offset
+
+
+# --- Web / PWA Sunucu API Yardımcıları -----------------------------------
+
+func _web_http_origin() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var raw: Variant = JavaScriptBridge.eval("window.location.origin || ''")
+	return (raw as String).strip_edges().trim_suffix("/") if raw is String else ""
+
+
+func _web_ws_origin() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var proto_v: Variant = JavaScriptBridge.eval("window.location.protocol || ''")
+	var host_v: Variant = JavaScriptBridge.eval("window.location.host || ''")
+	var host := (host_v as String).strip_edges() if host_v is String else ""
+	if host == "":
+		return ""
+	var proto := (proto_v as String).strip_edges() if proto_v is String else ""
+	return ("ws://" if proto == "http:" else "wss://") + host
+
+
+func _resolve_web_join_url(raw_url: String, norm_code: String) -> String:
+	var target := raw_url.strip_edges()
+	var ws_origin := _web_ws_origin()
+	if target == "":
+		return (ws_origin + "/ws/" + norm_code) if (norm_code != "" and ws_origin != "") else ""
+	if norm_code != "" and not target.contains("/ws/"):
+		var stripped := target
+		if stripped.begins_with("wss://"):
+			stripped = stripped.substr(6)
+		elif stripped.begins_with("ws://"):
+			stripped = stripped.substr(5)
+		stripped = stripped.trim_suffix("/")
+		if not stripped.contains("/"):
+			return target.trim_suffix("/") + "/ws/" + norm_code
+	return target
+
+
+func _check_web_health() -> void:
+	if not OS.has_feature("web") or _web_health_in_flight:
+		return
+	var origin := _web_http_origin()
+	if origin == "":
+		menu_ui.set_web_can_create(false)
+		return
+	if _web_health_http == null:
+		_web_health_http = HTTPRequest.new()
+		_web_health_http.timeout = 3.0
+		add_child(_web_health_http)
+		_web_health_http.request_completed.connect(_on_web_health_completed)
+	var err := _web_health_http.request(origin + "/api/health")
+	if err == OK:
+		_web_health_in_flight = true
+	else:
+		menu_ui.set_web_can_create(false)
+
+
+func _on_web_health_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_web_health_in_flight = false
+	var can_create := false
+	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
+		var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+		if parsed is Dictionary:
+			can_create = bool(parsed.get("can_create", false))
+	if menu_ui != null:
+		menu_ui.set_web_can_create(can_create)
+
+
+func _start_web_create_room(pname: String, room_name: String, map_idx: int, mode_idx: int, is_private: bool) -> void:
+	if not OS.has_feature("web"):
+		return
+	if _web_create_in_flight:
+		menu_ui.set_status("Oda oluşturuluyor, lütfen bekleyin...")
+		return
+	var origin := _web_http_origin()
+	if origin == "":
+		menu_ui.set_status("Sunucu adresi belirlenemedi.", true)
+		return
+	if _web_create_http == null:
+		_web_create_http = HTTPRequest.new()
+		_web_create_http.timeout = 12.0
+		add_child(_web_create_http)
+		_web_create_http.request_completed.connect(_on_web_create_completed)
+	_web_create_pending_name = pname
+	var payload := JSON.stringify({
+		"name": room_name,
+		"host": pname,
+		"map_index": clampi(map_idx, 0, MAPS.size() - 1),
+		"mode_index": clampi(mode_idx, CtfRules.MODE_CTF, CtfRules.MODE_KOTH),
+		"private": is_private,
+	})
+	var headers := PackedStringArray(["Content-Type: application/json"])
+	var err := _web_create_http.request(origin + "/api/rooms/create", headers, HTTPClient.METHOD_POST, payload)
+	if err != OK:
+		menu_ui.set_status("Oda oluşturma isteği gönderilemedi (hata %d)." % err, true)
+		return
+	_web_create_in_flight = true
+	menu_ui.set_status("Oda sunucusu başlatılıyor...")
+
+
+func _on_web_create_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_web_create_in_flight = false
+	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+	var data: Dictionary = parsed if parsed is Dictionary else {}
+	if result != HTTPRequest.RESULT_SUCCESS:
+		menu_ui.set_status("Oda sunucusuna ulaşılamadı. Bağlantını kontrol et.", true)
+		return
+	if response_code != 201:
+		var err_msg := String(data.get("error", ""))
+		if err_msg == "":
+			err_msg = "Oda oluşturulamadı (HTTP %d)." % response_code
+		menu_ui.set_status(err_msg, true)
+		return
+	var code := NetRoom.normalize_code(String(data.get("code", "")))
+	var ws_path := String(data.get("ws_path", "")).strip_edges()
+	if ws_path == "" and code != "":
+		ws_path = "/ws/" + code
+	if ws_path != "" and not ws_path.begins_with("/"):
+		ws_path = "/" + ws_path
+	var ws_origin := _web_ws_origin()
+	if code == "" or ws_origin == "":
+		menu_ui.set_status("Sunucudan geçersiz oda yanıtı alındı.", true)
+		return
+	menu_ui.set_status("Oda hazır (%s)! Bağlanılıyor..." % code)
+	_start_join(_web_create_pending_name, ws_origin + ws_path, code)
