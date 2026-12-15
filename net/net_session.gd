@@ -76,18 +76,18 @@ func is_host() -> bool:
 
 func _start_server_with_fallback(port: int) -> Error:
 	var candidates: Array[int] = []
-	if port >= PORT_MIN and port <= PORT_MAX:
+	if port <= 0:
+		for p in range(PORT_MIN, PORT_MAX + 1):
+			candidates.append(p)
+	elif port >= PORT_MIN and port <= PORT_MAX:
 		for p in range(port, PORT_MAX + 1):
 			candidates.append(p)
 		for p in range(PORT_MIN, port):
 			candidates.append(p)
-	elif port > 0:
-		for offset in range(0, PORT_MAX - PORT_MIN + 1):
-			candidates.append(port + offset)
 	else:
-		candidates.append(port)
-		for p in range(PORT_MIN, PORT_MAX + 1):
-			candidates.append(p)
+		for offset in range(0, PORT_MAX - PORT_MIN + 1):
+			if port + offset <= 65535:
+				candidates.append(port + offset)
 	var last_err: Error = ERR_CANT_CREATE
 	for p in candidates:
 		var err := transport.start_server(p)
@@ -184,6 +184,8 @@ func all_fighter_names() -> Dictionary:
 # --- Lobi & Maç Komutları (İstemci veya Ev Sahibi çağırır) ---------------
 
 func request_team(team: int) -> void:
+	if room.state != NetRoom.STATE_LOBBY:
+		return
 	if is_host():
 		if room.set_team(local_id, team):
 			_respawn_player_in_lobby(local_id)
@@ -454,10 +456,10 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if not is_host():
 		return
 	var prev_team := -1
-	if room.players.has(peer_id):
-		prev_team = int(room.players[peer_id].team)
-	elif world != null and world.fighters.has(peer_id):
+	if world != null and world.fighters.has(peer_id):
 		prev_team = (world.fighters[peer_id] as Fighter).team
+	elif room.players.has(peer_id):
+		prev_team = int(room.players[peer_id].team)
 	room.remove_player(peer_id)
 	_srv_inputs.erase(peer_id)
 	_srv_acks.erase(peer_id)
@@ -507,7 +509,7 @@ func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
 			transport.send_to(from_id, {"t": "world_init", "map": room.map_index, "mode": room.mode_index, "state": room.state})
 			transport.send_to(from_id, NetCodec.pack_world(world, [], _srv_acks))
 		"team":
-			if room.set_team(from_id, int(msg.get("team", 0))):
+			if room.state == NetRoom.STATE_LOBBY and room.set_team(from_id, int(msg.get("team", 0))):
 				_respawn_player_in_lobby(from_id)
 				_broadcast_room()
 		"loadout":

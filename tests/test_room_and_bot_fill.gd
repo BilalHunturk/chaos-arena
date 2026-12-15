@@ -213,3 +213,47 @@ func test_bot_auto_picks_ferman_on_offer():
 	assert_eq(picked, 3, "tüm kırmızı botlar ferman_offer olayında ferman seçti")
 	srv.leave()
 	srv.free()
+
+
+func test_zero_port_binds_in_port_range_and_mid_match_team_change_rejected():
+	var s_host := NetSession.new()
+	var s_ded := NetSession.new()
+	s_host._ready()
+	s_ded._ready()
+	assert_eq(s_host.host_room(0, "Host", 0, "ZP01"), OK)
+	assert_true(
+		s_host.active_port >= NetSession.PORT_MIN and s_host.active_port <= NetSession.PORT_MAX,
+		"host_room(0) PORT_MIN..PORT_MAX aralığında bağlandı (%d)" % s_host.active_port
+	)
+	assert_eq(s_ded.start_dedicated(0, 0, "ZP02"), OK)
+	assert_true(
+		s_ded.active_port >= NetSession.PORT_MIN and s_ded.active_port <= NetSession.PORT_MAX,
+		"start_dedicated(0) PORT_MIN..PORT_MAX aralığında bağlandı (%d)" % s_ded.active_port
+	)
+	assert_true(s_ded.active_port != s_host.active_port, "iki 0-port sunucu farklı port aldı")
+
+	# Maç sırasında "team" paketi reddedilmeli ve kopuşta dövüşçünün gerçek takımı doldurulmalı
+	s_host.request_fill_bots(true)
+	s_host.request_start_match()
+	s_host._handle_server_packet(42, "join", {"code": "ZP01", "name": "GeçGelen"})
+	assert_eq(int(s_host.room.players[42].team), 1)
+	assert_eq((s_host.world.fighters[42] as Fighter).team, 1)
+
+	# Maç ortasında takım değiştirme isteği (hem istemci paketi hem host çağrısı) reddedilir
+	s_host._handle_server_packet(42, "team", {"team": 0})
+	s_host.request_team(1)
+	assert_eq(int(s_host.room.players[42].team), 1, "maç ortasında team paketi reddedildi")
+	assert_eq(int(s_host.room.players[1].team), 0, "maç ortasında request_team reddedildi")
+
+	# Olası tutarsızlıkta bile kopan oyuncunun dünyadaki gerçek takımı (Takım 1) doldurulur
+	s_host.room.players[42].team = 0
+	s_host._on_peer_disconnected(42)
+	var team_counts := [0, 0]
+	for id in s_host.world.fighters:
+		team_counts[(s_host.world.fighters[id] as Fighter).team] += 1
+	assert_eq(team_counts, [3, 3], "kopuşta dövüşçünün gerçek takımı backfill edildi")
+
+	s_host.leave()
+	s_ded.leave()
+	s_host.free()
+	s_ded.free()
