@@ -57,9 +57,25 @@ static func build_beacon(room: NetRoom, port: int) -> Dictionary:
 	}
 
 
+static func _as_str(v: Variant, fallback := "") -> String:
+	return v if v is String else fallback
+
+
+static func _as_int(v: Variant, fallback := 0) -> int:
+	if v is int:
+		return v
+	if v is float and is_finite(v):
+		return int(v)
+	return fallback
+
+
+static func _as_bool(v: Variant, fallback := false) -> bool:
+	return v if v is bool else fallback
+
+
 static func parse_beacon(raw: String, sender_ip: String) -> Dictionary:
 	var ip := sender_ip.strip_edges()
-	if ip.begins_with("::ffff:"):
+	if ip.to_lower().begins_with("::ffff:"):
 		ip = ip.substr(7)
 	if ip == "" or raw.strip_edges() == "":
 		return {}
@@ -67,30 +83,35 @@ static func parse_beacon(raw: String, sender_ip: String) -> Dictionary:
 	if json.parse(raw) != OK or not (json.data is Dictionary):
 		return {}
 	var d: Dictionary = json.data
-	if String(d.get("proto", "")) != PROTO:
+	if _as_str(d.get("proto")) != PROTO:
 		return {}
-	var code := NetRoom.normalize_code(String(d.get("code", "")))
+	if d.has("private") and not (d.get("private") is bool):
+		return {}
+	var code := NetRoom.normalize_code(_as_str(d.get("code")))
 	if code == "":
 		return {}
-	var port := int(d.get("port", 0))
+	var port := _as_int(d.get("port"), 0)
 	if port <= 0 or port > 65535:
 		return {}
-	var rname := String(d.get("name", "")).strip_edges().left(48)
+	var rname := _as_str(d.get("name")).strip_edges().left(48)
 	if rname == "":
 		rname = "Oda %s" % code
+	var url_host := ip
+	if url_host.contains(":") and not (url_host.begins_with("[") and url_host.ends_with("]")):
+		url_host = "[%s]" % url_host
 	return {
 		"code": code,
 		"name": rname,
-		"host": String(d.get("host", "")).strip_edges().left(24),
+		"host": _as_str(d.get("host")).strip_edges().left(24),
 		"ip": ip,
 		"port": port,
-		"url": "ws://%s:%d" % [ip, port],
-		"players": maxi(0, int(d.get("players", 0))),
-		"max_players": maxi(1, int(d.get("max_players", NetRoom.MAX_PLAYERS))),
-		"map_index": int(d.get("map_index", 0)),
-		"mode_index": int(d.get("mode_index", 0)),
-		"state": int(d.get("state", NetRoom.STATE_LOBBY)),
-		"private": bool(d.get("private", false)),
+		"url": "ws://%s:%d" % [url_host, port],
+		"players": maxi(0, _as_int(d.get("players"), 0)),
+		"max_players": maxi(1, _as_int(d.get("max_players"), NetRoom.MAX_PLAYERS)),
+		"map_index": _as_int(d.get("map_index"), 0),
+		"mode_index": _as_int(d.get("mode_index"), 0),
+		"state": _as_int(d.get("state"), NetRoom.STATE_LOBBY),
+		"private": _as_bool(d.get("private"), false),
 		"source": "Wi-Fi",
 	}
 

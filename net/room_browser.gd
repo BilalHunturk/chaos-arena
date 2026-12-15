@@ -55,49 +55,65 @@ static func merge_rooms(lan_rooms: Array, http_rooms: Array, is_web: bool, ws_or
 	return out
 
 
+static func _as_str(v: Variant, fallback := "") -> String:
+	return v if v is String else fallback
+
+
+static func _as_int(v: Variant, fallback := 0) -> int:
+	if v is int:
+		return v
+	if v is float and is_finite(v):
+		return int(v)
+	return fallback
+
+
+static func _as_bool(v: Variant, fallback := false) -> bool:
+	return v if v is bool else fallback
+
+
 static func _append_normalized_rooms(items: Array, from_http: bool, ws_base: String, by_code: Dictionary, order: Array[String]) -> void:
 	for item in items:
 		if not (item is Dictionary):
 			continue
 		var d: Dictionary = item
-		if bool(d.get("private", false)) or bool(d.get("is_private", false)):
+		if (d.has("private") and _as_bool(d.get("private"), true)) or (d.has("is_private") and _as_bool(d.get("is_private"), true)):
 			continue
-		var code := NetRoom.normalize_code(String(d.get("code", "")))
+		var code := NetRoom.normalize_code(_as_str(d.get("code")))
 		if code == "" or by_code.has(code):
 			continue
 		var url := ""
 		if from_http:
-			var ws_path := String(d.get("ws_path", "")).strip_edges()
+			var ws_path := _as_str(d.get("ws_path")).strip_edges()
 			if ws_path == "":
-				var direct := String(d.get("url", "")).strip_edges()
+				var direct := _as_str(d.get("url")).strip_edges()
 				if direct != "":
 					url = direct
 				else:
 					ws_path = "/ws/" + code
-			if url == "":
+			if url == "" and ws_base != "":
 				if not ws_path.begins_with("/"):
 					ws_path = "/" + ws_path
-				url = (ws_base + ws_path) if ws_base != "" else ws_path
+				url = ws_base + ws_path
 		else:
-			url = String(d.get("url", "")).strip_edges()
+			url = _as_str(d.get("url")).strip_edges()
 		if url == "":
 			continue
-		var rname := String(d.get("name", "")).strip_edges()
+		var rname := _as_str(d.get("name")).strip_edges()
 		if rname == "":
 			rname = "Oda %s" % code
 		var default_src := "Sunucu" if from_http else "Wi-Fi"
-		var src := String(d.get("source", default_src)).strip_edges()
+		var src := _as_str(d.get("source"), default_src).strip_edges()
 		if src == "":
 			src = default_src
 		by_code[code] = {
 			"code": code,
 			"name": rname,
-			"host": String(d.get("host", "")),
-			"players": maxi(0, int(d.get("players", 0))),
-			"max_players": maxi(1, int(d.get("max_players", NetRoom.MAX_PLAYERS))),
-			"map_index": int(d.get("map_index", 0)),
-			"mode_index": int(d.get("mode_index", 0)),
-			"state": int(d.get("state", NetRoom.STATE_LOBBY)),
+			"host": _as_str(d.get("host")),
+			"players": maxi(0, _as_int(d.get("players"), 0)),
+			"max_players": maxi(1, _as_int(d.get("max_players"), NetRoom.MAX_PLAYERS)),
+			"map_index": _as_int(d.get("map_index"), 0),
+			"mode_index": _as_int(d.get("mode_index"), 0),
+			"state": _as_int(d.get("state"), NetRoom.STATE_LOBBY),
 			"url": url,
 			"source": src,
 		}

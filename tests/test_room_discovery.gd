@@ -155,3 +155,64 @@ func test_lan_discovery_udp_loopback_and_silent_cleanup():
 	advertiser.stop_advertising()
 	listener.stop_listening()
 	assert_true(true, "UDP temizliği hatasız tamamlandı")
+
+
+func test_untrusted_json_types_and_ipv6_and_empty_ws_origin_handled_safely():
+	# (a) Bozuk tipli UDP beacon paketleri SCRIPT ERROR fırlatmadan reddedilir
+	assert_true(
+		LanDiscovery.parse_beacon(
+			JSON.stringify({"proto": "kaos_room_v1", "code": "BAD1", "port": [], "host": null, "players": "iki"}),
+			"192.168.1.20"
+		).is_empty(),
+		"dizi port ve null host içeren beacon reddedilir"
+	)
+	assert_true(
+		LanDiscovery.parse_beacon(
+			JSON.stringify({"proto": "kaos_room_v1", "code": "BAD2", "port": 7777, "private": "false"}),
+			"192.168.1.20"
+		).is_empty(),
+		"string-bool private alanı reddedilir"
+	)
+	assert_true(
+		LanDiscovery.parse_beacon(
+			JSON.stringify({"proto": null, "code": null, "port": null}),
+			"192.168.1.20"
+		).is_empty(),
+		"tümü null alanlı beacon reddedilir"
+	)
+
+	# Büyük harfli ::FFFF: ve ham IPv6 köşeli parantezleme
+	var ok_raw := JSON.stringify({"proto": "kaos_room_v1", "code": "IPV6", "port": 7779, "host": null, "name": null, "players": null})
+	var parsed_upper := LanDiscovery.parse_beacon(ok_raw, "::FFFF:192.168.1.42")
+	assert_eq(parsed_upper.get("url", ""), "ws://192.168.1.42:7779", "büyük harfli ::FFFF: temizlenir")
+	assert_eq(parsed_upper.get("host", "x"), "", "null host güvenli boş dizeye döner")
+	assert_eq(parsed_upper.get("name", ""), "Oda IPV6", "null oda adı varsayılana döner")
+	var parsed_v6 := LanDiscovery.parse_beacon(ok_raw, "fe80::1")
+	assert_eq(parsed_v6.get("url", ""), "ws://[fe80::1]:7779", "ham IPv6 köşeli parantezlenir")
+	var parsed_v6_bracketed := LanDiscovery.parse_beacon(ok_raw, "[::1]")
+	assert_eq(parsed_v6_bracketed.get("url", ""), "ws://[::1]:7779", "köşeli IPv6 çift sarmalanmaz")
+
+	# (b) RoomBrowser.merge_rooms null/yanlış tipli girişte sonraki geçerli odaları düşürmez
+	var http := [
+		{"code": null, "host": null, "ws_path": []},
+		{"code": "PRVS", "name": "Bozuk Özel", "ws_path": "/ws/PRVS", "private": "false"},
+		{"code": "NUL1", "name": null, "host": null, "players": [], "max_players": null, "ws_path": "/ws/NUL1"},
+		{"code": "OK99", "name": "Sağlam Oda", "host": "Ali", "players": 2, "max_players": 6, "ws_path": "/ws/OK99"},
+	]
+	var merged := RoomBrowser.merge_rooms([], http, false, "ws://127.0.0.1:8080")
+	assert_eq(merged.size(), 2, "bozuk giriş sonraki geçerli odaları kesmez; string private atlanır")
+	assert_eq(merged[0].code, "NUL1")
+	assert_eq(merged[0].host, "", "null host güvenli boş dize")
+	assert_eq(merged[0].name, "Oda NUL1")
+	assert_eq(merged[1].code, "OK99")
+	assert_eq(merged[1].url, "ws://127.0.0.1:8080/ws/OK99")
+
+	# ws_origin boşken göreli /ws/... yolları atlanır, açık direct url korunur
+	var http_rel := [
+		{"code": "REL1", "name": "Göreli", "ws_path": "/ws/REL1"},
+		{"code": "DIR1", "name": "Doğrudan", "url": "wss://direct.example/ws/DIR1"},
+	]
+	var no_origin := RoomBrowser.merge_rooms([], http_rel, true, "")
+	assert_eq(no_origin.size(), 1, "boş ws_origin ile bağlanılamaz göreli /ws yolu atlanır")
+	assert_eq(no_origin[0].code, "DIR1")
+	assert_eq(no_origin[0].url, "wss://direct.example/ws/DIR1")
