@@ -12,9 +12,11 @@ const MODE_OFFLINE := 0
 const MODE_HOST := 1
 const MODE_CLIENT := 2
 const MODE_DEDICATED := 3
-const SNAPSHOT_EVERY := 2  ## 60 Hz sim / 2 = 30 Hz snapshot
+const SNAPSHOT_EVERY := 1  ## 60 Hz sim / 1 = 60 Hz snapshot (LAN; rakipler daha az geride çizilebilsin)
 const MAX_PENDING := 48
 const REDUNDANT_INPUTS := 4
+const INPUT_TRIM_WINDOW := 60  ## sunucu bu kadar tick boyunca bir oyuncunun kuyruğunda hep >= 2 girdi gördüyse birini atar
+const INPUT_QUEUE_CAP := 12  ## kesin üst sınır (bundan fazlası hemen birleştirilir)
 const MAPS := ["res://maps/arena_04.txt", "res://maps/arena_03.txt", "res://maps/arena_02.txt"]
 
 var mode := MODE_OFFLINE
@@ -29,12 +31,20 @@ var join_code := ""
 var _srv_inputs := {}
 var _srv_acks := {}
 var _srv_events_acc: Array[Dictionary] = []
+var _srv_qmin := {}  ## peer_id -> pencere içindeki en küçük kuyruk boyu
+var _srv_last := {}  ## peer_id -> son uygulanan InputFrame (girdi geç kalınca tutulan yön tekrarlanır)
 
 # İstemci tarafı tahmin tamponu: [{seq: int, input: InputFrame}]
 var _cli_seq := 0
 var _cli_pending: Array = []
 var _cli_recent: Array = []  ## yedekli gönderim için son 4 paketlenmiş girdi
 var _cli_events: Array[Dictionary] = []
+var _cli_snaps: Array = []  ## bu adımda gelen sunucu paketleri (adım başında topluca işlenir)
+
+## İstemcide çizim konumları (rakipler geçmişten, yerel tahminden); ev sahibi/çevrimdışıda null.
+var render_interp: NetInterp = null
+## Ölçüm: her uzlaştırmada yerel dövüşçünün tahminden sapması (px).
+var debug_corrections: Array[float] = []
 
 
 func _ready() -> void:
@@ -101,6 +111,10 @@ func leave() -> void:
 	_srv_inputs.clear()
 	_srv_acks.clear()
 	_srv_events_acc.clear()
+	_srv_last.clear()
+	_srv_qmin.clear()
+	_cli_snaps.clear()
+	render_interp = null
 	_cli_pending.clear()
 	_cli_recent.clear()
 	_cli_events.clear()
@@ -205,10 +219,25 @@ func _step_server(host_input: InputFrame) -> Array[Dictionary]:
 		inputs[1] = host_input
 	for pid in _srv_inputs.keys():
 		var q: Array = _srv_inputs[pid]
-		if not q.is_empty():
+		# Titrek hat girdileri öbek öbek getirir; kuyruk anlık dolunca dokunulmaz. Ama bütün pencere boyunca hiç
+		# boşalmadıysa fazladan gecikme birikmiştir: en eski girdinin basışları sonrakine aktarılıp kendisi atılır.
+		var qmin: int = mini(int(_srv_qmin.get(pid, 99)), q.size())
+		var trim := q.size() > INPUT_QUEUE_CAP or (world.tick % INPUT_TRIM_WINDOW == 0 and qmin >= 2)
+		while q.size() > 1 and trim:
+			var dropped: Dictionary = q.pop_front()
+			_merge_presses(dropped.input, q[0].input)
+			trim = q.size() > INPUT_QUEUE_CAP
+		_srv_qmin[pid] = 99 if world.tick % INPUT_TRIM_WINDOW == 0 else qmin
+		if q.is_empty():
+			# girdi yetişmedi: tutulan yön/nişan sürer, tek seferlik basışlar tekrarlanmaz
+			var last: InputFrame = _srv_last.get(pid)
+			if last != null:
+				inputs[pid] = _held_only(last)
+		else:
 			var item: Dictionary = q.pop_front()
 			inputs[pid] = item.input
 			_srv_acks[pid] = int(item.seq)
+			_srv_last[pid] = item.input
 	var prev_winner := world.ctf.winner
 	world.step(inputs)
 	# Lobi antrenman modunda maç bitmez, ölen 1 sn'de hemen doğar!
@@ -226,13 +255,42 @@ func _step_server(host_input: InputFrame) -> Array[Dictionary]:
 		_broadcast_room()
 
 	_srv_events_acc.append_array(world.events)
-	if world.tick % SNAPSHOT_EVERY == 0 or not world.events.is_empty():
-		transport.broadcast(NetCodec.pack_world(world, _srv_events_acc, _srv_acks))
-		_srv_events_acc.clear()
+	if world.tick % SNAPSHOT_EVERY == 0:
+		_send_snapshots()
 	return world.events
 
 
+## Ortak paket + her istemciye kendi dövüşçüsünün tam durumu (tahminin sunucuyla aynı yerden sürmesi için).
+func _send_snapshots() -> void:
+	var base := NetCodec.pack_world(world, _srv_events_acc, _srv_acks)
+	_srv_events_acc.clear()
+	for pid in transport.peer_ids():
+		var f: Fighter = world.fighters.get(int(pid))
+		if f == null:
+			transport.send_to(int(pid), base)
+			continue
+		var msg := base.duplicate()
+		msg["me"] = [f.id, NetCodec.full_state(f)]
+		transport.send_to(int(pid), msg)
+
+
+static func _merge_presses(from: InputFrame, into: InputFrame) -> void:
+	into.jump = into.jump or from.jump
+	into.dash = into.dash or from.dash
+	into.attack = into.attack or from.attack
+	into.special = into.special or from.special
+	into.special2 = into.special2 or from.special2
+
+
+static func _held_only(f: InputFrame) -> InputFrame:
+	var out := InputFrame.new()
+	out.move = f.move
+	out.aim = f.aim
+	return out
+
+
 func _step_client(local_input: InputFrame) -> Array[Dictionary]:
+	_process_snapshots()
 	var out := _cli_events.duplicate()
 	_cli_events.clear()
 	if not transport.is_connected_client() or not world.fighters.has(local_id):
@@ -248,17 +306,41 @@ func _step_client(local_input: InputFrame) -> Array[Dictionary]:
 	_cli_pending.append({"seq": _cli_seq, "input": local_input})
 	if _cli_pending.size() > MAX_PENDING:
 		_cli_pending.pop_front()
-	_predict_local_step(local_input)
+	world.predict_fighter(world.fighters.get(local_id), local_input)
 	return out
 
 
-func _predict_local_step(inp: InputFrame) -> void:
-	var me: Fighter = world.fighters.get(local_id)
-	if me == null or not me.alive or world.ctf.winner != -1:
+## Bu adımda gelen paketler: olayların hepsi toplanır, konumları çizim geçmişine girer; dünya yalnızca en yenisine
+## uydurulur ve sunucunun henüz işlemediği yerel girdiler yeniden oynatılır (uzlaştırma).
+func _process_snapshots() -> void:
+	if _cli_snaps.is_empty() or world == null:
 		return
-	var dt := 1.0 / Tuning.TICK_RATE
-	me.step_movement(inp, world.map, world.blockers_for(me), dt)
-	Combat.handle_input(world, me, inp, dt)
+	for msg in _cli_snaps:
+		for ev in msg.get("ev", []):
+			if ev is Dictionary:
+				_cli_events.append(ev)
+		if render_interp != null:
+			render_interp.push_snapshot(int(msg.get("tick", 0)), NetCodec.snapshot_positions(msg))
+	var latest: Dictionary = _cli_snaps[-1]
+	_cli_snaps.clear()
+	var me: Fighter = world.fighters.get(local_id)
+	var had := me != null and me.alive
+	var before: Vector2 = me.pos if me != null else Vector2.ZERO
+	NetCodec.apply_snapshot(world, latest)
+	var ack := int((latest.get("acks", {}) as Dictionary).get(local_id, 0))
+	var kept: Array = []
+	me = world.fighters.get(local_id)
+	for item in _cli_pending:
+		if int(item.seq) > ack:
+			kept.append(item)
+			world.predict_fighter(me, item.input)
+	_cli_pending = kept
+	if had and me != null and me.alive:
+		var delta := before - me.pos
+		if debug_corrections.size() < 20000:
+			debug_corrections.append(delta.length())
+		if render_interp != null:
+			render_interp.add_correction(delta)
 
 
 # --- Ağ Olayları -------------------------------------------------------
@@ -353,8 +435,6 @@ func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
 				if seq > last_q:
 					q.append({"seq": seq, "input": NetCodec.unpack_input(packed)})
 					last_q = seq
-			if q.size() > 12:
-				q = q.slice(q.size() - 12)
 			_srv_inputs[from_id] = q
 
 
@@ -375,23 +455,16 @@ func _handle_client_packet(t: String, msg: Dictionary) -> void:
 			room.state = int(msg.get("state", room.state))
 			world = World.new(MapData.load_file(MAPS[map_idx]), mode_idx)
 			_cli_pending.clear()
+			_cli_snaps.clear()
+			render_interp = NetInterp.new(local_id, SNAPSHOT_EVERY)
 			world_rebuilt.emit(world, local_id)
 			room_updated.emit(room)
 		"snap":
 			if world == null:
 				world = World.new(MapData.load_file(MAPS[clampi(room.map_index, 0, MAPS.size() - 1)]))
+				render_interp = NetInterp.new(local_id, SNAPSHOT_EVERY)
 				world_rebuilt.emit(world, local_id)
-			var evs := NetCodec.apply_snapshot(world, msg)
-			_cli_events.append_array(evs)
-			# Uzlaştırma (Reconciliation): sunucunun henüz onaylamadığı yerel girdileri yeniden oynat!
-			var acks: Dictionary = msg.get("acks", {})
-			var ack := int(acks.get(local_id, 0))
-			var kept: Array = []
-			for item in _cli_pending:
-				if int(item.seq) > ack:
-					kept.append(item)
-					_predict_local_step(item.input)
-			_cli_pending = kept
+			_cli_snaps.append(msg)
 
 
 # --- Sunucu Yardımcıları -----------------------------------------------

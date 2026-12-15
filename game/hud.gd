@@ -184,9 +184,10 @@ func _draw_hud() -> void:
 				fnames.append(String(FermanDefs.get_info(fid).name))
 			_text(Vector2(x, y + (126.0 if me.buff_timer > 0.0 else 108.0)), "★ " + " · ".join(fnames), 12, Color("#fde047"))
 		_text(Vector2(x, y - 8), me.def.name + ("  · GİZLİ" if me.stealthed else ""), 16, Color("#86efac") if me.stealthed else Palette.HUD_TEXT_DIM)
-		# alt sol: kısa kontrol rehberi
-		_panel(Rect2(12.0, vp.y - 34.0, 675.0, 26.0))
-		_text(Vector2(22.0, vp.y - 16.0), "Tab: Yetenek  ·  F1-F3: Karakter  ·  F6: Bot  ·  F7: Harita  ·  F8: Devre Arası  ·  F5: Ayar", 13, Palette.HUD_TEXT_DIM)
+		# alt sol: kısa kontrol rehberi (klavye kısayolları; telefonda gösterilmez)
+		if not Palette.is_touch_device():
+			_panel(Rect2(12.0, vp.y - 34.0, 675.0, 26.0))
+			_text(Vector2(22.0, vp.y - 16.0), "Tab: Yetenek  ·  F1-F3: Karakter  ·  F6: Bot  ·  F7: Harita  ·  F8: Devre Arası  ·  F5: Ayar", 13, Palette.HUD_TEXT_DIM)
 		# alt sağ: canlı taktik mini-harita + CS bölge adı göstergesi
 		_draw_minimap(vp, me)
 		var zone_label := _world.map.zone_name_at(me.pos.x)

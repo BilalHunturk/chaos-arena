@@ -60,6 +60,11 @@ func is_connected_client() -> bool:
 	return peer != null and not is_server and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
 
+## Sunucuda bağlı istemci kimlikleri.
+func peer_ids() -> Array:
+	return _connected_peers.keys()
+
+
 func poll() -> void:
 	if peer == null:
 		return

@@ -25,6 +25,21 @@ const TIMING := {
 	"combo3": {  # tepeden ağır savurma: tepe pozu biraz daha uzun tutulur
 		"windup": [[0, 0.14], [1, 0.16], [2, 0.2], [3, 0.5]],
 	},
+	# Okçu: ok atışlarında vuruş evresi 0 sn (ok o adımda çıkar), 4–7 bırakma kareleri hiç görünmezdi. Toparlanma
+	# bırakma pozuyla başlar (yayın titrediği kare en uzun), sonra yay indirilir.
+	"arrow": {
+		"recovery": [[4, 0.22], [5, 0.14], [6, 0.12], [7, 0.1], [8, 0.1], [9, 0.1], [10, 0.1], [11, 0.12]],
+	},
+	"volley": {
+		"recovery": [[4, 0.22], [5, 0.14], [6, 0.12], [7, 0.1], [8, 0.1], [9, 0.1], [10, 0.1], [11, 0.12]],
+	},
+	# geri sıçrama: toparlanma havada geçer; iniş kareleri (8–11) gösterilmez, sonrasını düşme/iniş klipleri alır
+	"vault": {
+		"recovery": [[4, 0.2], [5, 0.35], [6, 0.25], [7, 0.2]],
+	},
+	"caltrop": {
+		"recovery": [[4, 0.25], [5, 0.2], [6, 0.15], [7, 0.1], [9, 0.15], [11, 0.15]],
+	},
 }
 
 static var _cache := {}

@@ -23,6 +23,7 @@ const GLOBALS := [
 	["KNOCKBACK_SPEED", "İtme hızı", 100.0, 4000.0, 10.0],
 	["HIT_SLOW_TIME", "İsabet yavaşlatması (sn)", 0.0, 1.0, 0.01],
 	["HIT_SLOW_MULT", "İsabet yavaşlatma çarpanı", 0.1, 1.0, 0.05],
+	["RUN_SPEED_MULT", "Koşu hızı (tüm karakterler, çarpan)", 0.5, 1.5, 0.05],
 	["DASH_CHARGES", "Dash hakkı", 1, 4, 1],
 	["DASH_COOLDOWN", "Dash dolma süresi (sn)", 0.2, 6.0, 0.05],
 	["DASH_SPEED", "Dash hızı", 500.0, 5000.0, 10.0],
@@ -71,6 +72,8 @@ func _ready() -> void:
 	_load()
 	_build()
 	_rebuild_rows()
+	if Palette.is_touch_device():
+		_panel.visible = false  # telefonda ekranı kaplamasın; geliştirme paneli masaüstü içindir
 
 
 ## Oyuncunun karakteri değişince panel o karakterin değerlerini gösterir.

@@ -39,6 +39,20 @@ func test_frame_mapping():
 	assert_eq(_m("run", -1.0), "run:0")
 
 
+func test_archer_shots_show_release_frames_in_recovery():
+	# ok atışlarında vuruş evresi 0 sn: bırakma kareleri (4–7) toparlanmanın başında görünmeli
+	for anim in ["arrow", "volley", "caltrop"]:
+		assert_eq(SpriteSet.frame_index(anim, "recovery", 0.0), 4, anim)
+		assert_eq(SpriteSet.frame_index(anim, "recovery", 1.0), 11, anim)
+	assert_eq(SpriteSet.frame_index("vault", "recovery", 0.0), 4)
+	assert_eq(SpriteSet.frame_index("vault", "recovery", 1.0), 7, "iniş kareleri havada gösterilmez")
+	var prev := -1
+	for i in 21:
+		var k := SpriteSet.frame_index("arrow", "recovery", i / 20.0)
+		assert_true(k >= prev, "kare geri gitmez")
+		prev = k
+
+
 func test_nonlinear_timing_holds_key_poses():
 	for anim in ["combo1", "combo3", "lunge", "swing", "rock", "wall", "hook", "chain_x"]:
 		# hazırlık son pozda durur: son kare süresinin >= %35'i

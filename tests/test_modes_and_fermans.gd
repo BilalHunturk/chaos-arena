@@ -80,7 +80,7 @@ func test_fermans_vampiric_frost_edge_and_berserk():
 	a.add_ferman(&"frost_edge")
 	a.add_ferman(&"berserk")
 	a.hp = 30  # %40 altı: Son Nefes aktif!
-	assert_true(a.run_speed() > a.def.run_speed * 1.3, "Son Nefes hız bonusu")
+	assert_true(a.run_speed() > a.def.run_speed * Tuning.RUN_SPEED_MULT * 1.3, "Son Nefes hız bonusu")
 	w.apply_damage(e, 20, a, Vector2.RIGHT, &"combo", e.center())
 	assert_eq(e.hp, 100 - int(round(20.0 * 1.35)), "Son Nefes +%35 hasar")
 	assert_true(a.hp > 30, "Kan Emici can yeniledi: %d" % a.hp)

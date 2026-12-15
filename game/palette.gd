@@ -3,6 +3,11 @@ extends RefCounted
 ## Görünüm renkleri (yalnızca game/). Takım indeksi: 0 mavi, 1 kırmızı.
 ## Koyuluk sırası (koyudan açığa): silüetler < karo/duvar (orta ton kumtaşı) < arka plan katmanları.
 
+## Telefon/tablet mi (Android/iOS uygulaması ya da telefon tarayıcısı): masaüstü panelleri ve klavye ipuçları gizlenir.
+static func is_touch_device() -> bool:
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+
+
 const TEAM_BODY: Array[Color] = [Color("#2f4f8f"), Color("#8f2f3a")]
 const TEAM_ACCENT: Array[Color] = [Color("#7fb2ff"), Color("#ff9aa6")]
 const TEAM_SCARF: Array[Color] = [Color("#2a68e8"), Color("#e0303c")]  ## çizimli karakterlerde şalın takım rengi (doygun)

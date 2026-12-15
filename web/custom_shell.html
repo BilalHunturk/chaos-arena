@@ -4,10 +4,10 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 	<meta name="apple-mobile-web-app-capable" content="yes">
+	<meta name="apple-mobile-web-app-title" content="Kaos Arena">
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 	<meta name="mobile-web-app-capable" content="yes">
 	<meta name="theme-color" content="#1c1922">
-	<link rel="manifest" href="manifest.json">
 	<title>$GODOT_PROJECT_NAME</title>
 	<style>
 		html, body {
@@ -24,21 +24,45 @@
 		.overlay {
 			position: fixed; inset: 0; display: flex; flex-direction: column;
 			align-items: center; justify-content: center; gap: 14px;
-			background: rgba(20, 17, 26, 0.94); z-index: 30; text-align: center; padding: 24px;
+			background: rgba(20, 17, 26, 0.95); z-index: 30; text-align: center; padding: 24px;
 		}
 		.hidden { display: none !important; }
+		.logo {
+			width: 96px; height: 96px; border-radius: 22px;
+			box-shadow: 0 10px 30px rgba(250, 204, 21, 0.25);
+		}
 		.btn {
 			background: #facc15; color: #1a1612; border: none; border-radius: 10px;
 			padding: 14px 28px; font-size: 18px; font-weight: 700; cursor: pointer;
 		}
+		.btn-secondary {
+			background: rgba(59, 130, 246, 0.22); color: #bfdbfe;
+			border: 1px solid #60a5fa; border-radius: 10px;
+			padding: 10px 18px; font-size: 14px; font-weight: 600; cursor: pointer;
+		}
+		.progress-bar {
+			width: min(280px, 75vw); height: 8px; border-radius: 99px;
+			background: rgba(255, 255, 255, 0.12); overflow: hidden;
+		}
+		.progress-fill {
+			height: 100%; width: 0%; background: linear-gradient(90deg, #facc15, #f97316);
+			transition: width 0.15s ease;
+		}
+		#install-pill {
+			position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
+			z-index: 35; display: flex; gap: 8px; align-items: center;
+			background: rgba(24, 21, 30, 0.92); border: 1px solid #facc15;
+			border-radius: 99px; padding: 6px 12px; font-size: 13px;
+		}
 		#ios-tip {
 			position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%;
-			transform: translateX(-50%); background: rgba(24, 21, 30, 0.92);
+			transform: translateX(-50%); background: rgba(24, 21, 30, 0.94);
 			border: 1px solid #7fb2ff; border-radius: 10px; padding: 10px 16px;
-			font-size: 13px; z-index: 25; display: flex; gap: 10px; align-items: center;
+			font-size: 13px; z-index: 35; display: flex; gap: 10px; align-items: center;
+			max-width: 90vw;
 		}
 		#rotate-overlay { z-index: 40; }
-		@media (orientation: landscape) {
+		@media (orientation: landscape), (pointer: fine) {
 			#rotate-overlay { display: none !important; }
 		}
 	</style>
@@ -48,14 +72,18 @@
 	<canvas id="canvas"></canvas>
 
 	<div id="loading" class="overlay">
-		<h1 style="margin:0;color:#fde68a;">KAOS ARENA</h1>
-		<div id="status-text">Yükleniyor...</div>
+		<img class="logo" src="index.icon.png" alt="Kaos Arena" onerror="this.style.display='none'">
+		<h1 style="margin:0;color:#fde68a;letter-spacing:1px;">KAOS ARENA</h1>
+		<div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+		<div id="status-text" style="font-size:14px;opacity:0.85;">Yükleniyor...</div>
 	</div>
 
 	<div id="tap-start" class="overlay hidden">
+		<img class="logo" src="index.icon.png" alt="Kaos Arena" onerror="this.style.display='none'">
 		<h1 style="margin:0;color:#fde68a;">KAOS ARENA</h1>
 		<p style="margin:0;opacity:0.85;">Sesi açmak ve tam ekranda oynamak için dokun.</p>
 		<button id="play-btn" class="btn">OYNAMAK İÇİN DOKUN</button>
+		<button id="install-btn-splash" class="btn-secondary hidden">Uygulamayı Cihaza Yükle (PWA)</button>
 	</div>
 
 	<div id="rotate-overlay" class="overlay">
@@ -63,8 +91,13 @@
 		<p style="margin:0;opacity:0.85;">Kaos Arena yatay ekranda iki başparmakla oynanır.</p>
 	</div>
 
+	<div id="install-pill" class="hidden">
+		<button id="install-btn-pill" style="background:none;border:none;color:#fde68a;font-weight:700;cursor:pointer;padding:2px 4px;">⬇ Uygulamayı Yükle</button>
+		<button onclick="this.parentElement.classList.add('hidden')" style="background:none;border:none;color:#a1a1aa;font-weight:700;cursor:pointer;">✕</button>
+	</div>
+
 	<div id="ios-tip" class="hidden">
-		<span>Tam ekran için Paylaş → <b>Ana Ekrana Ekle</b></span>
+		<span>Tam ekran PWA için Paylaş → <b>Ana Ekrana Ekle</b></span>
 		<button onclick="this.parentElement.classList.add('hidden')" style="background:none;border:none;color:#fde68a;font-weight:700;cursor:pointer;">✕</button>
 	</div>
 
@@ -81,6 +114,45 @@
 			document.getElementById('ios-tip').classList.remove('hidden');
 		}
 
+		// PWA Service Worker kaydı (Godot tarafından üretilen index.service.worker.js)
+		const godotConfig = $GODOT_CONFIG;
+		if ('serviceWorker' in navigator && godotConfig && godotConfig.serviceWorker) {
+			window.addEventListener('load', () => {
+				navigator.serviceWorker.register(godotConfig.serviceWorker).catch(() => {});
+			});
+		}
+
+		// Android / Chrome / Edge tek tıkla PWA kurulum istemi
+		let deferredPrompt = null;
+		const installPill = document.getElementById('install-pill');
+		const installBtnPill = document.getElementById('install-btn-pill');
+		const installBtnSplash = document.getElementById('install-btn-splash');
+
+		window.addEventListener('beforeinstallprompt', (e) => {
+			e.preventDefault();
+			deferredPrompt = e;
+			if (!isStandalone) {
+				installPill.classList.remove('hidden');
+				installBtnSplash.classList.remove('hidden');
+			}
+		});
+		window.addEventListener('appinstalled', () => {
+			deferredPrompt = null;
+			installPill.classList.add('hidden');
+			installBtnSplash.classList.add('hidden');
+		});
+
+		async function triggerInstall() {
+			if (!deferredPrompt) return;
+			deferredPrompt.prompt();
+			try { await deferredPrompt.userChoice; } catch (_) {}
+			deferredPrompt = null;
+			installPill.classList.add('hidden');
+			installBtnSplash.classList.add('hidden');
+		}
+		installBtnPill.addEventListener('click', triggerInstall);
+		installBtnSplash.addEventListener('click', triggerInstall);
+
 		let wakeLock = null;
 		async function keepAwake() {
 			try {
@@ -91,22 +163,35 @@
 			if (document.visibilityState === 'visible') keepAwake();
 		});
 
-		const engine = new Engine($GODOT_CONFIG);
+		const engine = new Engine(godotConfig);
 		const statusText = document.getElementById('status-text');
+		const progressFill = document.getElementById('progress-fill');
 		const loading = document.getElementById('loading');
 		const tapStart = document.getElementById('tap-start');
 
-		engine.startGame({
-			onProgress: (cur, total) => {
-				if (total > 0) statusText.textContent = 'Yükleniyor... %' + Math.round((cur / total) * 100);
-			}
-		}).then(() => {
-			loading.classList.add('hidden');
-			if ('ontouchstart' in window) tapStart.classList.remove('hidden');
-			else keepAwake();
-		}).catch(err => {
-			statusText.textContent = 'Hata: ' + err.message;
-		});
+		if (!window.isSecureContext) {
+			statusText.innerHTML =
+				'<b>HTTPS (Güvenli Bağlantı) Gerekli</b><br><br>' +
+				'Tarayıcı bu adreste (<code>' + location.origin + '</code>) ses motorunu ve PWA kurulumunu engelliyor.<br><br>' +
+				'• <b>PC\'de:</b> <code>http://localhost:8080</code> adresini açın.<br>' +
+				'• <b>Telefonda:</b> <code>pwa_telefon_baslat.bat</code> dosyasını çalıştırıp verdiği <code>https://...trycloudflare.com</code> linkini açın.';
+		} else {
+			engine.startGame({
+				onProgress: (cur, total) => {
+					if (total > 0) {
+						const pct = Math.min(100, Math.round((cur / total) * 100));
+						statusText.textContent = 'Yükleniyor... %' + pct;
+						progressFill.style.width = pct + '%';
+					}
+				}
+			}).then(() => {
+				loading.classList.add('hidden');
+				if ('ontouchstart' in window) tapStart.classList.remove('hidden');
+				else keepAwake();
+			}).catch(err => {
+				statusText.textContent = 'Hata: ' + err.message;
+			});
+		}
 
 		document.getElementById('play-btn').addEventListener('touchend', activateMobile, { passive: true });
 		document.getElementById('play-btn').addEventListener('click', activateMobile);

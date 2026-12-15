@@ -144,6 +144,13 @@ Hepsi özgün karakterler; tarzları esinlenme, ad ve görünüş özgün.
 - [Önerim] Oda kodu: 4 harf. Bir sunucu birden çok oda tutabilir; v1'de aynı anda 1–2 oda yeterli.
 - [Geliştiriciye] Gecikme telafisi ayrıntıları, gönderim sıklığı, sıkıştırma.
 - Hedef: 50–120 ms gecikmede oyun oynanabilir hissetmeli.
+- Uygulanan (Aralık 2026, LAN öncelikli):
+  - Sunucu saniyede 60 durum paketi gönderir. Her istemcinin paketine kendi dövüşçüsünün eksiksiz durumu eklenir (kombo adımı, tamponlar, coyote, dash ve kayma bilgileri); tahmin sunucuyla aynı yerden sürer. Tahmin adımı `World.predict_fighter`, sunucu adımının tek dövüşçüye düşen kısmıyla aynı sırada çalışır: hareket, saldırı, sürekli yetenekler.
+  - Diğer oyuncular, mermiler ve bayraklar paket geçmişinden iki paket arasında yumuşatılarak çizilir (`NetInterp`). Geride kalma payı kendini ayarlar: paket aralığı ve son ~1,5 sn'deki varış titreşimi (en az 17, en çok 133 ms). Temiz LAN'da 1–3 tick.
+  - Uzlaştırmada kalan küçük sapma ışınlanmayla değil, ~70 ms'de sönen bir görüntü kaymasıyla kapatılır. 160 px'ten büyük sapmalar (doğma, geçit) anında uygulanır.
+  - Girdisi gecikmiş oyuncu için sunucu son tutulan yönü sürdürür; zıplama, dash ve saldırı gibi tek seferlik basışları tekrarlamaz. Kuyruk 1 sn boyunca hiç boşalmazsa en eski girdi atılır, basışları bir sonrakine aktarılır.
+  - Ölçüm testi: `tests/test_net_smoothness.gd`. Gerçek NetSession'lar bellek içi gecikmeli hatta (`NetLoopback`) bağlanır. LAN Wi-Fi (0–33 ms) ve internet (83±33 ms) koşullarında rakibin donduğu kare ve yerel düzeltme ölçülür.
+  - Bilinen bedel: paket 60 Hz'de istemci başına ~3,9 KB, yani ~230 KB/sn; 5 istemcide ev sahibinden ~9,4 Mbps. LAN için sorun değil; internet için kompakt paket biçimi sıradaki iş.
 
 ## 7. Geleceğe hazırlık
 

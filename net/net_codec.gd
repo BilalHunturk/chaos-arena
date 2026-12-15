@@ -10,6 +10,47 @@ const FLAG_SPECIAL := 8
 const FLAG_SPECIAL2 := 16
 
 
+## Tam durum paketine girmeyen Fighter alanları: kimlik (satırda ayrıca var), sabit tanım ve hesaplanan özellikler.
+const FULL_EXCLUDE := ["id", "team", "char_id", "def", "dash_ready", "buffer_special"]
+static var _full_fields: PackedStringArray = []
+
+
+## Dövüşçünün tüm betik alanlarının adları (sabit sıra; sunucu ve istemci aynı sürüm olduğundan eşleşir).
+static func full_fields() -> PackedStringArray:
+	if _full_fields.is_empty():
+		var probe := Fighter.new(0, 0, CharacterDefs.IDS[0])
+		for p in probe.get_property_list():
+			if (int(p.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0 or FULL_EXCLUDE.has(p.name):
+				continue
+			if typeof(probe.get(p.name)) == TYPE_OBJECT:
+				continue
+			_full_fields.append(p.name)
+	return _full_fields
+
+
+## Yerel tahminin sunucuyla aynı yerden devam edebilmesi için dövüşçünün eksiksiz durumu (yalnızca sahibine gider).
+static func full_state(f: Fighter) -> Array:
+	var out: Array = []
+	for name in full_fields():
+		var v: Variant = f.get(name)
+		out.append(v.duplicate() if (v is Array or v is Dictionary) else v)
+	return out
+
+
+static func apply_full_state(f: Fighter, values: Array) -> void:
+	var names := full_fields()
+	if values.size() != names.size():
+		return  # farklı sürüm: sıkıştırılmış satırla yetin
+	for i in names.size():
+		var v: Variant = values[i]
+		if v is Array:
+			var cur: Array = f.get(names[i])
+			cur.clear()
+			cur.append_array(v)
+		else:
+			f.set(names[i], v)
+
+
 static func encode(msg: Dictionary) -> PackedByteArray:
 	return var_to_bytes(msg)
 
@@ -112,6 +153,20 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 		"st": w.stats.duplicate(true),
 		"ev": events.duplicate(true),
 	}
+
+
+## Paketteki çizim konumları (RenderInterp anahtarlarıyla): "f<id>", "p<id>", "flag<takım>".
+static func snapshot_positions(snap: Dictionary) -> Dictionary:
+	var out := {}
+	for row in snap.get("f", []):
+		out["f%d" % int(row[0])] = row[5]
+	for pr in snap.get("p", []):
+		out["p%d" % int(pr[0])] = pr[4]
+	var c: Array = snap.get("ctf", [])
+	if c.size() >= 7:
+		for fl in c[6]:
+			out["flag%d" % int(fl[0])] = fl[2]
+	return out
 
 
 ## Sunucu durum paketini istemcinin yerel World örneğine uygular; olayları döndürür.
@@ -235,6 +290,10 @@ static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 			w.ctf.zone_owner = int(c[9])
 			w.ctf.zone_timer = float(c[10])
 			w.ctf.koth_progress = [float(c[11][0]), float(c[11][1])]
+
+	var me: Array = snap.get("me", [])
+	if me.size() == 2 and w.fighters.has(int(me[0])):
+		apply_full_state(w.fighters[int(me[0])], me[1])
 
 	var st = snap.get("st", {})
 	if st is Dictionary:

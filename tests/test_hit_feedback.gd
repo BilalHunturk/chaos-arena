@@ -26,9 +26,9 @@ func test_hit_slows_run():
 	var inp := {3: press(false, false, Vector2.ZERO, Vector2.RIGHT)}
 	run(Tuning.HITSTOP_LIGHT, inp)  # isabet donması
 	run(0.1, inp)
-	assert_near(e.vel.x, e.def.run_speed * Tuning.HIT_SLOW_MULT, 1.0)
+	assert_near(e.vel.x, e.def.run_speed * Tuning.RUN_SPEED_MULT * Tuning.HIT_SLOW_MULT, 1.0)
 	run(0.3, inp)
-	assert_near(e.vel.x, e.def.run_speed, 1.0)
+	assert_near(e.vel.x, e.def.run_speed * Tuning.RUN_SPEED_MULT, 1.0)
 
 
 func test_slow_refreshes_not_stacks():
@@ -39,7 +39,7 @@ func test_slow_refreshes_not_stacks():
 	run(0.1)
 	w.apply_damage(e, 10, a, Vector2.RIGHT, &"combo", e.center())
 	assert_near(e.slow_timer, Tuning.HIT_SLOW_TIME, 0.001)
-	assert_near(e.run_speed(), e.def.run_speed * Tuning.HIT_SLOW_MULT, 0.001)
+	assert_near(e.run_speed(), e.def.run_speed * Tuning.RUN_SPEED_MULT * Tuning.HIT_SLOW_MULT, 0.001)
 
 
 func test_dash_not_slowed():

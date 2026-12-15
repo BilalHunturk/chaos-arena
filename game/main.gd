@@ -212,7 +212,8 @@ func _on_net_world_rebuilt(w: World, my_id: int) -> void:
 		return
 	world = w
 	local_id = my_id
-	interp = RenderInterp.new()
+	# istemcide rakipler sunucu geçmişinden yumuşatılarak çizilir (NetInterp); ev sahibi kendi dünyasını çizer
+	interp = net.render_interp if net.render_interp != null else RenderInterp.new()
 	interp.capture(world)
 	view.setup(world, interp, local_id)
 	var names := {}

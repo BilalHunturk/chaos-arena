@@ -110,7 +110,29 @@ CHARACTERS = {
             "swing_long_3x2": dict(cols=3, rows=2, anims=[("swing_long", 0, 6)], gauge=("height", [0, 5])),
         },
     },
+    "archer": {  # Okçu (Kemankeş): çizim sayfaları art/source/archer (GPT). Ölçek: dik duran karelerin boyu; dik karesi
+                 # olmayan koşuda uzun krem börkün alanı ("hat")
+        "holes": True,
+        "ref": "idle_4x1",
+        "sheets": {
+            "idle_4x1": dict(cols=4, rows=1, anims=[("idle", 0, 4)], gauge="ref"),
+            "run_4x2": dict(cols=4, rows=2, anims=[("run", 0, 8)], gauge="hat"),
+            # 2. kare (kalkış) dik duruyor: boyu beklemeyle eşitlenir (börk ışığı bu sayfada farklı, gösterge şaşıyor)
+            "jump_4x2": dict(cols=4, rows=2, anims=[("jump", 0, 8)], gauge=("height", [1]), ground=[0, 1, 6, 7]),
+            # düşmede baş eğik: börk göstergesi şaşar, dik duran gövdenin boyu kullanılır
+            "fall_4x1": dict(cols=4, rows=1, anims=[("fall", 0, 4)], gauge=("height", [0, 1, 2, 3]), ground=[]),
+            # dash sayfası beklemeyle aynı tuval ve çizim boyunda (börk gölgede kalıyor, gösterge şaşıyor)
+            "dash_4x1": dict(cols=4, rows=1, anims=[("dash", 0, 4)], gauge="ref", ground=[0, 1, 3]),
+            # saldırılar: dik duran ilk/son kareler beklemeyle aynı boyda
+            "arrow_4x3": dict(cols=4, rows=3, anims=[("arrow", 0, 12)], gauge=("height", [0, 11]), grid=True),
+            "volley_4x3": dict(cols=4, rows=3, anims=[("volley", 0, 12)], gauge=("height", [10, 11]), grid=True),
+            "vault_4x3": dict(cols=4, rows=3, anims=[("vault", 0, 12)], gauge=("height", [11]), grid=True),
+            "caltrop_4x3": dict(cols=4, rows=3, anims=[("caltrop", 0, 12)], gauge=("height", [0, 11]), grid=True),
+        },
+    },
 }
+
+HAT_MIN_AREA = 300  # börk göstergesi: bundan küçük krem lekeler (yay ucu, kol) sayılmaz (kaynak px²)
 
 FX_ALPHA_MIN = 10  # bunun altındaki alfa toz sayılır (0..255)
 FX_SPECK_MIN = 40  # bundan küçük ayrık bileşenler atılır (piksel)
@@ -319,10 +341,20 @@ def analyse_sheet(path, cols, rows, holes=False, shadows=False, sc=None):
             tw = txs.max() - txs.min() + 1
         bl, bn = ndi.label(band & m)
         band_a = float(np.sqrt(ndi.sum(band & m, bl, range(1, bn + 1)).max())) if bn else 0.0
+        # börk (Okçu): en üstteki büyük krem bileşenin alanının kare kökü
+        hat_a = 0.0
+        if tn:
+            best_top = None
+            for k in range(1, tn + 1):
+                if sz[k - 1] < HAT_MIN_AREA:
+                    continue
+                kt = np.nonzero(tl == k)[0].min()
+                if best_top is None or kt < best_top:
+                    best_top, hat_a = kt, float(np.sqrt(sz[k - 1]))
         sel = ys < ys.min() + CAP_BAND * (ys.max() - ys.min())
         cap_w = float(xs[sel].max() - xs[sel].min() + 1)
         frames.append(dict(
-            cap_w=cap_w, band_a=band_a, mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
+            cap_w=cap_w, band_a=band_a, hat_a=hat_a, mask=m, bbox=(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1),
             top=top, bottom=bottom, bx=bx, by=by, turban_w=tw,
         ))
     return rgb, alpha, frames
@@ -358,6 +390,9 @@ def sheet_scales(cfg_char, data):
         elif g == "turban":
             tw = float(np.median([f["turban_w"] for f in frames]))
             s = ref_scale * ref_turban / tw
+        elif g == "hat":  # börk alanının kare kökü (medyan) bekleme ile aynı olacak şekilde
+            ref_hat = float(np.median([f["hat_a"] for f in fr]))
+            s = ref_scale * ref_hat / float(np.median([f["hat_a"] for f in frames]))
         else:
             hs = [frames[i]["bottom"] - frames[i]["top"] + 1 for i in g[1]]
             s = REF_HEIGHT_PX / float(np.median(hs))

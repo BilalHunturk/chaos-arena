@@ -12,7 +12,7 @@ static func max_vgap() -> int:
 static func max_hgap() -> int:
 	var slowest := 1e9
 	for id in CharacterDefs.IDS:
-		slowest = minf(slowest, CharacterDefs.get_def(id).run_speed)
+		slowest = minf(slowest, CharacterDefs.get_def(id).run_speed * Tuning.RUN_SPEED_MULT)
 	var air_time := 2.0 * Tuning.JUMP_VELOCITY / Tuning.GRAVITY
 	return floori(slowest * air_time / Tuning.TILE) - 2
 
