@@ -654,6 +654,65 @@ async function runTests() {
     fs.rmSync(tmpRoot2, { recursive: true, force: true });
   }
 
+  // 8. UDP port contention (EADDRINUSE / EACCES) degrades gracefully and keeps HTTP + API alive
+  {
+    const tmpRootUdpBusy = fs.mkdtempSync(path.join(os.tmpdir(), 'kaos-pwa-udpbusy-'));
+    const blocker = dgram.createSocket('udp4');
+    const busyPort = await new Promise((resolve, reject) => {
+      blocker.once('error', reject);
+      blocker.bind({ port: 0, address: '0.0.0.0', exclusive: true }, () => {
+        resolve(blocker.address().port);
+      });
+    });
+
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+
+    const pwaBusy = createPwaServer({
+      root: tmpRootUdpBusy,
+      host: '127.0.0.1',
+      port: 0,
+      udpPort: busyPort,
+      spawnRoom: async ({ port: p }) => ({ ip: '127.0.0.1', port: p, kill: () => {} }),
+    });
+
+    try {
+      const started = await pwaBusy.start();
+      assert.ok(started.port > 0, 'HTTP server must still bind when UDP port is busy');
+      assert.equal(started.udpPort, null, 'start() must report udpPort === null on UDP contention');
+      assert.equal(pwaBusy.boundUdpPort, null, 'boundUdpPort must be null on UDP contention');
+      assert.equal(pwaBusy.udpSocket, null, 'udpSocket must be null on UDP contention');
+      assert.ok(
+        warnings.some((w) => w.includes(`UDP ${busyPort} dinlenemedi`)),
+        `Expected Turkish UDP warning, got: ${JSON.stringify(warnings)}`,
+      );
+
+      const health = await httpRequest({ port: started.port, reqPath: '/api/health' });
+      assert.equal(health.status, 200);
+      assert.equal(health.json.ok, true);
+
+      const roomsRes = await httpRequest({ port: started.port, reqPath: '/api/rooms' });
+      assert.equal(roomsRes.status, 200);
+      assert.deepEqual(roomsRes.json, []);
+
+      const createRes = await httpRequest({
+        port: started.port,
+        method: 'POST',
+        reqPath: '/api/rooms/create',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'UDP Mesgul Oda' }),
+      });
+      assert.equal(createRes.status, 201);
+      console.log('  PASS: Graceful degradation on UDP port contention (EADDRINUSE/EACCES)');
+    } finally {
+      console.warn = origWarn;
+      await pwaBusy.close();
+      await new Promise((resolve) => blocker.close(() => resolve()));
+      fs.rmSync(tmpRootUdpBusy, { recursive: true, force: true });
+    }
+  }
+
   console.log('ALL SERVE_PWA TESTS PASSED');
 }
 

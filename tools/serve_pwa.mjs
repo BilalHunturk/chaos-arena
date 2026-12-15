@@ -477,7 +477,7 @@ export function createPwaServer(opts = {}) {
   let pendingSpawns = 0;
   let closed = false;
   let boundHttpPort = port;
-  let boundUdpPort = typeof udpPort === 'number' ? udpPort : null;
+  let boundUdpPort = null;
   let udpSocket = null;
   let pruneTimer = null;
 
@@ -899,6 +899,7 @@ export function createPwaServer(opts = {}) {
     });
 
     if (udpPort !== null && udpPort !== false) {
+      const targetUdpPort = Number(udpPort);
       const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
       sock.on('message', (msg, rinfo) => {
         ingestBeacon(msg.toString('utf8'), rinfo.address);
@@ -925,11 +926,24 @@ export function createPwaServer(opts = {}) {
           };
           sock.once('error', onErr);
           sock.once('listening', onBind);
-          sock.bind(Number(udpPort));
+          sock.bind(targetUdpPort);
         });
       } catch (err) {
-        await close();
-        throw err;
+        try {
+          sock.close();
+        } catch {
+          // ignore
+        }
+        udpSocket = null;
+        boundUdpPort = null;
+        if (err && (err.code === 'EADDRINUSE' || err.code === 'EACCES')) {
+          console.warn(
+            `UDP ${targetUdpPort} dinlenemedi — yalnizca sunucudan acilan odalar listelenecek.`,
+          );
+        } else {
+          await close();
+          throw err;
+        }
       }
     }
 
@@ -949,6 +963,7 @@ export function createPwaServer(opts = {}) {
     if (udpSocket) {
       const sock = udpSocket;
       udpSocket = null;
+      boundUdpPort = null;
       await new Promise((resolve) => {
         try {
           sock.close(() => resolve());
@@ -977,6 +992,9 @@ export function createPwaServer(opts = {}) {
     ingestBeacon,
     get udpSocket() {
       return udpSocket;
+    },
+    get boundUdpPort() {
+      return boundUdpPort;
     },
   };
 }
@@ -1012,7 +1030,9 @@ if (isDirectCliRun()) {
       console.log('KAOS ARENA PWA + Cok Odali WebSocket Koprusu hazir!');
       console.log(`  PC (tarayicida ac) : http://localhost:${httpPort}`);
       console.log(`  Oda dizini API     : http://localhost:${httpPort}/api/rooms`);
-      console.log(`  UDP oda dinleyici  : 0.0.0.0:${listeningUdp}`);
+      console.log(
+        `  UDP oda dinleyici  : ${listeningUdp !== null ? `0.0.0.0:${listeningUdp}` : 'kapali (port mesgul)'}`,
+      );
       console.log(`  Varsayilan WS hedef: 127.0.0.1:${defaultWsPort}`);
       console.log('  Telefondan baglanmak icin pwa_telefon_baslat.bat kullanin.');
       console.log('Durdurmak icin Ctrl+C basin.');

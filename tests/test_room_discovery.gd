@@ -216,3 +216,84 @@ func test_untrusted_json_types_and_ipv6_and_empty_ws_origin_handled_safely():
 	assert_eq(no_origin.size(), 1, "boş ws_origin ile bağlanılamaz göreli /ws yolu atlanır")
 	assert_eq(no_origin[0].code, "DIR1")
 	assert_eq(no_origin[0].url, "wss://direct.example/ws/DIR1")
+
+
+func test_resolve_join_url_appends_ws_code_for_tunnel_and_proxy_but_keeps_direct_lan():
+	# Masaüstü / APK: bare wss:// (tünel/proxy) ve bare ws://...:8080 proxy adreslerine /ws/<CODE> eklenir
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com", "PRV2", false),
+		"wss://ornek.trycloudflare.com/ws/PRV2",
+		"masaüstünde bare wss:// tünele /ws/<CODE> eklenir"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com/", "prv2", false),
+		"wss://ornek.trycloudflare.com/ws/PRV2",
+		"son eğik çizgi temizlenir ve kod büyük harfe çevrilir"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("ws://192.168.1.5:8080", "PRV2", false),
+		"ws://192.168.1.5:8080/ws/PRV2",
+		"masaüstünde bare ws://...:8080 proxy adresine /ws/<CODE> eklenir"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("ws://192.168.1.5:8080/", "PRV2", false),
+		"ws://192.168.1.5:8080/ws/PRV2",
+		"ws://...:8080/ son eğik çizgili proxy adresine /ws/<CODE> eklenir"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("ws://192.168.1.5:7777", "PRV2", false),
+		"ws://192.168.1.5:7777",
+		"doğrudan LAN ws://<ip>:7777 adresine dokunulmaz"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com/ws/XXXX", "PRV2", false),
+		"wss://ornek.trycloudflare.com/ws/XXXX",
+		"açık /ws/ yolu korunur"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com/custom", "PRV2", false),
+		"wss://ornek.trycloudflare.com/custom",
+		"özel yol korunur"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com", "", false),
+		"wss://ornek.trycloudflare.com",
+		"kod boşsa adres değiştirilmez"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("", "PRV2", false),
+		"ws://127.0.0.1:7777",
+		"masaüstünde boş adres + kod için yerel varsayılan adrese düşülür"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("", "", false),
+		"",
+		"boş adres ve boş kod boş döner"
+	)
+
+	# Web / PWA: boş veya bare origin + kod -> <origin>/ws/<CODE>
+	assert_eq(
+		RoomBrowser.resolve_join_url("", "prv2", true, "wss://ornek.trycloudflare.com/"),
+		"wss://ornek.trycloudflare.com/ws/PRV2",
+		"webde boş adres + kod web_ws_origin ile tamamlanır"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("", "", true, "wss://ornek.trycloudflare.com"),
+		"",
+		"webde boş adres ve boş kod boş döner"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com", "PRV2", true, "wss://ornek.trycloudflare.com"),
+		"wss://ornek.trycloudflare.com/ws/PRV2",
+		"webde bare origin /ws/<CODE> alır"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("ws://192.168.1.5:7777", "PRV2", true, "ws://192.168.1.5:8080"),
+		"ws://192.168.1.5:7777/ws/PRV2",
+		"webde herhangi bare origin mevcut davranışla /ws/<CODE> alır"
+	)
+	assert_eq(
+		RoomBrowser.resolve_join_url("wss://ornek.trycloudflare.com/ws/XXXX", "PRV2", true, "wss://ornek.trycloudflare.com"),
+		"wss://ornek.trycloudflare.com/ws/XXXX",
+		"webde açık /ws/ yolu korunur"
+	)

@@ -376,13 +376,12 @@ func _start_join(pname: String, url: String, code: String) -> void:
 	_cancel_web_create()
 	var norm_code := NetRoom.normalize_code(code)
 	var target_url := url.strip_edges()
-	if OS.has_feature("web"):
-		target_url = _resolve_web_join_url(target_url, norm_code)
-	else:
-		if norm_code != "" and (target_url == "" or target_url == MenuUi.DEFAULT_DESKTOP_URL):
-			var lan_url := room_browser.resolve_lan_code(norm_code) if room_browser != null else ""
-			if lan_url != "":
-				target_url = lan_url
+	var is_web := OS.has_feature("web")
+	if not is_web and norm_code != "" and (target_url == "" or target_url == MenuUi.DEFAULT_DESKTOP_URL):
+		var lan_url := room_browser.resolve_lan_code(norm_code) if room_browser != null else ""
+		if lan_url != "":
+			target_url = lan_url
+	target_url = RoomBrowser.resolve_join_url(target_url, norm_code, is_web, _web_ws_origin() if is_web else "")
 	if target_url == "":
 		menu_ui.set_status("Sunucu adresi veya yerel ağda aktif oda kodu gerekli.", true)
 		return
@@ -861,23 +860,6 @@ func _web_ws_origin() -> String:
 		return ""
 	var proto := (proto_v as String).strip_edges() if proto_v is String else ""
 	return ("ws://" if proto == "http:" else "wss://") + host
-
-
-func _resolve_web_join_url(raw_url: String, norm_code: String) -> String:
-	var target := raw_url.strip_edges()
-	var ws_origin := _web_ws_origin()
-	if target == "":
-		return (ws_origin + "/ws/" + norm_code) if (norm_code != "" and ws_origin != "") else ""
-	if norm_code != "" and not target.contains("/ws/"):
-		var stripped := target
-		if stripped.begins_with("wss://"):
-			stripped = stripped.substr(6)
-		elif stripped.begins_with("ws://"):
-			stripped = stripped.substr(5)
-		stripped = stripped.trim_suffix("/")
-		if not stripped.contains("/"):
-			return target.trim_suffix("/") + "/ws/" + norm_code
-	return target
 
 
 func _check_web_health() -> void:

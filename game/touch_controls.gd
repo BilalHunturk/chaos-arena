@@ -3,7 +3,7 @@ extends CanvasLayer
 ## Çoklu dokunmatik mobil kontroller (InputEventScreenTouch / ScreenDrag; her parmak başladığı kontrole kilitli).
 ## Sol yarım: parmağın değdiği yerde beliren yüzen joystick (%12 yeniden ölçeklemeli ölü bölge).
 ## Sağ yarım: 5 buton (Saldırı, Zıpla, Dash, Özel 1, Özel 2) + Özel tuşlarda Brawl Stars sürükle-nişan!
-## Masaüstünde test için F9 ile açılıp kapatılabilir.
+## Ayarlar ekranından açılıp kapatılabilir.
 
 const STICK_RADIUS := 68.0
 const STICK_DEADZONE := 0.12

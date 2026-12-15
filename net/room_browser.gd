@@ -9,6 +9,8 @@ const HTTP_POLL_INTERVAL := 2.5
 const LAN_POLL_INTERVAL := 0.25
 const DEFAULT_DESKTOP_HTTP_ORIGIN := "http://127.0.0.1:8080"
 const DEFAULT_DESKTOP_WS_ORIGIN := "ws://127.0.0.1:8080"
+const DEFAULT_DIRECT_WS_URL := "ws://127.0.0.1:7777"
+const DEFAULT_PROXY_PORT := ":8080"
 
 var _lan := LanDiscovery.new()
 var _http: HTTPRequest = null
@@ -34,6 +36,36 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	stop_browsing()
+
+
+static func resolve_join_url(url: String, code: String, is_web: bool, web_ws_origin := "") -> String:
+	var target := url.strip_edges()
+	var norm_code := NetRoom.normalize_code(code)
+	var ws_origin := web_ws_origin.strip_edges().trim_suffix("/")
+	if target == "":
+		if norm_code == "":
+			return ""
+		if is_web:
+			return (ws_origin + "/ws/" + norm_code) if ws_origin != "" else ""
+		return DEFAULT_DIRECT_WS_URL
+	if norm_code == "":
+		return target
+	var lower := target.to_lower()
+	if lower.contains("/ws/"):
+		return target
+	var is_wss := lower.begins_with("wss://")
+	var is_ws := lower.begins_with("ws://")
+	var authority := target
+	if is_wss:
+		authority = target.substr(6)
+	elif is_ws:
+		authority = target.substr(5)
+	authority = authority.trim_suffix("/")
+	if authority == "" or authority.contains("/") or authority.contains("?") or authority.contains("#"):
+		return target
+	if is_web or is_wss or (is_ws and authority.ends_with(DEFAULT_PROXY_PORT) and authority.length() > DEFAULT_PROXY_PORT.length()):
+		return target.trim_suffix("/") + "/ws/" + norm_code
+	return target
 
 
 static func merge_rooms(lan_rooms: Array, http_rooms: Array, is_web: bool, ws_origin: String) -> Array[Dictionary]:
