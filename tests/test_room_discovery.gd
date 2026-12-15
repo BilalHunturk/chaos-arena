@@ -262,8 +262,8 @@ func test_resolve_join_url_appends_ws_code_for_tunnel_and_proxy_but_keeps_direct
 	)
 	assert_eq(
 		RoomBrowser.resolve_join_url("", "PRV2", false),
-		"ws://127.0.0.1:7777",
-		"masaüstünde boş adres + kod için yerel varsayılan adrese düşülür"
+		"",
+		"masaüstünde boş adres + çözümlenmemiş kod boş döner (doğrulama uyarısı tetiklenir)"
 	)
 	assert_eq(
 		RoomBrowser.resolve_join_url("", "", false),

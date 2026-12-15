@@ -9,7 +9,6 @@ const HTTP_POLL_INTERVAL := 2.5
 const LAN_POLL_INTERVAL := 0.25
 const DEFAULT_DESKTOP_HTTP_ORIGIN := "http://127.0.0.1:8080"
 const DEFAULT_DESKTOP_WS_ORIGIN := "ws://127.0.0.1:8080"
-const DEFAULT_DIRECT_WS_URL := "ws://127.0.0.1:7777"
 const DEFAULT_PROXY_PORT := ":8080"
 
 var _lan := LanDiscovery.new()
@@ -43,11 +42,9 @@ static func resolve_join_url(url: String, code: String, is_web: bool, web_ws_ori
 	var norm_code := NetRoom.normalize_code(code)
 	var ws_origin := web_ws_origin.strip_edges().trim_suffix("/")
 	if target == "":
-		if norm_code == "":
-			return ""
-		if is_web:
-			return (ws_origin + "/ws/" + norm_code) if ws_origin != "" else ""
-		return DEFAULT_DIRECT_WS_URL
+		if is_web and norm_code != "" and ws_origin != "":
+			return ws_origin + "/ws/" + norm_code
+		return ""
 	if norm_code == "":
 		return target
 	var lower := target.to_lower()
