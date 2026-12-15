@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createPwaServer } from './serve_pwa.mjs';
+import {
+  buildGodotServerArgs,
+  createPwaServer,
+  parseServerReadyPort,
+} from './serve_pwa.mjs';
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPRSTUVYZ23456789';
 
@@ -53,7 +58,7 @@ function sendUdpJson(port, obj) {
   });
 }
 
-function sendRawUpgrade(port, reqPath, followUpText = null) {
+function sendRawUpgrade(port, reqPath, followUpText = null, expectedEchoPrefix = 'ECHO:') {
   return new Promise((resolve, reject) => {
     const sock = net.connect(port, '127.0.0.1', () => {
       sock.write(
@@ -83,7 +88,7 @@ function sendRawUpgrade(port, reqPath, followUpText = null) {
           sock.destroy();
           resolve(buffer);
         }
-      } else if (followUpText && sentFollowUp && buffer.includes(`ECHO:${followUpText}`)) {
+      } else if (followUpText && sentFollowUp && buffer.includes(`${expectedEchoPrefix}${followUpText}`)) {
         clearTimeout(timer);
         sock.destroy();
         resolve(buffer);
@@ -104,7 +109,7 @@ function sendRawUpgrade(port, reqPath, followUpText = null) {
   });
 }
 
-function startMockWsEchoServer() {
+function startMockWsEchoServer(prefix = 'ECHO:') {
   return new Promise((resolve, reject) => {
     const server = net.createServer((socket) => {
       let handshakeDone = false;
@@ -120,10 +125,10 @@ function startMockWsEchoServer() {
               'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n',
             );
             const rest = buf.slice(idx + 4);
-            if (rest.length > 0) socket.write(`ECHO:${rest}`);
+            if (rest.length > 0) socket.write(`${prefix}${rest}`);
           }
         } else {
-          socket.write(`ECHO:${text}`);
+          socket.write(`${prefix}${text}`);
         }
       });
     });
@@ -137,6 +142,27 @@ function startMockWsEchoServer() {
   });
 }
 
+function createFakeChild() {
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stderr.resume = () => {};
+  child.killed = false;
+  child.exitCode = null;
+  child.signalCode = null;
+  child.killCalls = 0;
+  child.kill = () => {
+    child.killCalls += 1;
+    if (!child.killed) {
+      child.killed = true;
+      child.signalCode = 'SIGTERM';
+      queueMicrotask(() => child.emit('exit', null, 'SIGTERM'));
+    }
+    return true;
+  };
+  return child;
+}
+
 async function waitFor(predicate, timeoutMs = 2000, stepMs = 25) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -147,12 +173,61 @@ async function waitFor(predicate, timeoutMs = 2000, stepMs = 25) {
   return null;
 }
 
+async function getUnreachablePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
 async function runTests() {
+  // 0. Pure helper unit tests (parseServerReadyPort & buildGodotServerArgs)
+  {
+    assert.equal(parseServerReadyPort('noise line', 7780), null);
+    assert.equal(parseServerReadyPort('KAOS_SERVER_READY port=7791 code=K7PR', 7780), 7791);
+    assert.equal(parseServerReadyPort('KAOS_SERVER_READY code=K7PR', 7780), 7780);
+    assert.equal(parseServerReadyPort('KAOS_SERVER_READY port=99999 code=K7PR', 7780), 7780);
+
+    const pubArgs = buildGodotServerArgs({
+      projectRoot: '/proj',
+      port: 7780,
+      code: 'ABCD',
+      mapIndex: 1,
+      modeIndex: 2,
+      name: 'Meydan',
+      isPrivate: false,
+    });
+    assert.ok(pubArgs.includes('--headless'));
+    assert.ok(pubArgs.includes('--port=7780'));
+    assert.ok(pubArgs.includes('--code=ABCD'));
+    assert.ok(pubArgs.includes('--idle-exit=60'));
+    assert.equal(pubArgs.includes('--private'), false);
+
+    const prvArgs = buildGodotServerArgs({
+      projectRoot: '/proj',
+      port: 7781,
+      code: 'WXYZ',
+      mapIndex: 0,
+      modeIndex: 0,
+      name: 'Gizli',
+      isPrivate: true,
+    });
+    assert.equal(prvArgs.includes('--private'), true);
+    console.log('  PASS: parseServerReadyPort & buildGodotServerArgs');
+  }
+
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'kaos-pwa-test-'));
   fs.writeFileSync(path.join(tmpRoot, 'index.html'), '<!doctype html><title>Kaos</title>');
   fs.writeFileSync(path.join(tmpRoot, 'index.service.worker.js'), '// sw');
 
-  const mockEcho = await startMockWsEchoServer();
+  const roomEcho = await startMockWsEchoServer('ECHO_ROOM:');
+  const defaultEcho = await startMockWsEchoServer('ECHO_DEFAULT:');
+  assert.notEqual(roomEcho.port, defaultEcho.port);
+
   const spawnedExits = new Map();
   let nextStubPort = 19100;
 
@@ -161,7 +236,7 @@ async function runTests() {
     host: '127.0.0.1',
     port: 0,
     udpPort: 0,
-    defaultWsPort: mockEcho.port,
+    defaultWsPort: defaultEcho.port,
     maxManaged: 4,
     spawnRoom: async ({ code, port, onExit }) => {
       const assignedPort = port || nextStubPort++;
@@ -217,33 +292,44 @@ async function runTests() {
       console.log('  PASS: Static PWA serving & path traversal guard');
     }
 
-    // 3. UDP public + private beacons, /api/rooms exclusion, and /ws/<CODE> proxy
+    // 3. UDP public + private beacons, /api/rooms exclusion, /ws/<CODE> proxy, and / fallback isolation
     {
-      await sendUdpJson(udpPort, {
-        proto: 'kaos_room_v1',
-        code: 'PUB1',
-        name: 'Açık Meydan',
-        host: 'Ali',
-        port: mockEcho.port,
-        players: 2,
-        max_players: 6,
-        map_index: 1,
-        mode_index: 0,
-        state: 0,
-        private: false,
-      });
+      // With ONLY a private room registered, / MUST fall back to defaultWsPort (NOT the private room!)
       await sendUdpJson(udpPort, {
         proto: 'kaos_room_v1',
         code: 'PRV2',
         name: 'Gizli Oda',
         host: 'Veli',
-        port: mockEcho.port,
+        port: roomEcho.port,
         players: 1,
         max_players: 6,
         map_index: 0,
         mode_index: 1,
         state: 0,
         private: true,
+      });
+      await waitFor(() => pwa.rooms.has('PRV2'));
+
+      const rootWithOnlyPrivate = await sendRawUpgrade(port, '/', 'only-private', 'ECHO_DEFAULT:');
+      assert.ok(rootWithOnlyPrivate.startsWith('HTTP/1.1 101 Switching Protocols'));
+      assert.ok(
+        rootWithOnlyPrivate.includes('ECHO_DEFAULT:only-private'),
+        `Expected / to route to defaultWsPort when only private room exists, got: ${rootWithOnlyPrivate}`,
+      );
+
+      // Now register a public room on roomEcho.port
+      await sendUdpJson(udpPort, {
+        proto: 'kaos_room_v1',
+        code: 'PUB1',
+        name: 'Açık Meydan',
+        host: 'Ali',
+        port: roomEcho.port,
+        players: 2,
+        max_players: 6,
+        map_index: 1,
+        mode_index: 0,
+        state: 0,
+        private: false,
       });
 
       const list = await waitFor(async () => {
@@ -263,25 +349,41 @@ async function runTests() {
         'Private room PRV2 must never appear in GET /api/rooms',
       );
 
-      // Upgrade to private room /ws/PRV2 succeeds and tunnels TCP
-      const prvResp = await sendRawUpgrade(port, '/ws/PRV2', 'gizli-mesaj');
+      // Upgrade to private room /ws/PRV2 succeeds and tunnels TCP to roomEcho
+      const prvResp = await sendRawUpgrade(port, '/ws/PRV2', 'gizli-mesaj', 'ECHO_ROOM:');
       assert.ok(prvResp.startsWith('HTTP/1.1 101 Switching Protocols'), `Expected 101 for /ws/PRV2, got: ${prvResp}`);
-      assert.ok(prvResp.includes('ECHO:gizli-mesaj'), `Expected echoed TCP payload, got: ${prvResp}`);
+      assert.ok(prvResp.includes('ECHO_ROOM:gizli-mesaj'), `Expected echoed TCP payload, got: ${prvResp}`);
 
       // Case-insensitive lookup /ws/prv2 also routes
-      const prvLower = await sendRawUpgrade(port, '/ws/prv2', 'kucuk-harf');
+      const prvLower = await sendRawUpgrade(port, '/ws/prv2', 'kucuk-harf', 'ECHO_ROOM:');
       assert.ok(prvLower.startsWith('HTTP/1.1 101 Switching Protocols'));
-      assert.ok(prvLower.includes('ECHO:kucuk-harf'));
+      assert.ok(prvLower.includes('ECHO_ROOM:kucuk-harf'));
 
       // Unknown room /ws/NOPE receives 404
       const nopeResp = await sendRawUpgrade(port, '/ws/NOPE');
       assert.ok(nopeResp.startsWith('HTTP/1.1 404'), `Expected 404 for /ws/NOPE, got: ${nopeResp}`);
 
-      // Fallback / routes to sole active public room
-      const rootUpgrade = await sendRawUpgrade(port, '/', 'fallback-test');
+      // Fallback / now routes to sole active public room (roomEcho, NOT defaultEcho)
+      const rootUpgrade = await sendRawUpgrade(port, '/', 'fallback-room', 'ECHO_ROOM:');
       assert.ok(rootUpgrade.startsWith('HTTP/1.1 101 Switching Protocols'));
-      assert.ok(rootUpgrade.includes('ECHO:fallback-test'));
-      console.log('  PASS: UDP beacon filtering & /ws/<CODE> TCP upgrade proxy');
+      assert.ok(
+        rootUpgrade.includes('ECHO_ROOM:fallback-room'),
+        `Expected / to route to sole public room, got: ${rootUpgrade}`,
+      );
+
+      // Unreachable upstream port returns 502 Bad Gateway cleanly
+      const deadPort = await getUnreachablePort();
+      await sendUdpJson(udpPort, {
+        proto: 'kaos_room_v1',
+        code: 'DEAD',
+        name: 'Kapalı',
+        port: deadPort,
+        private: true,
+      });
+      await waitFor(() => pwa.rooms.has('DEAD'));
+      const badGw = await sendRawUpgrade(port, '/ws/DEAD');
+      assert.ok(badGw.startsWith('HTTP/1.1 502 Bad Gateway'), `Expected 502 for unreachable port, got: ${badGw}`);
+      console.log('  PASS: UDP beacon filtering, private / isolation, /ws/<CODE> proxy & 502 flush');
     }
 
     // 4. POST /api/rooms/create validation & maxManaged limit
@@ -336,7 +438,6 @@ async function runTests() {
       const healthFull = await httpRequest({ port, reqPath: '/api/health' });
       assert.equal(healthFull.json.managed, 4);
 
-      // 4th room was private -> must NOT appear in /api/rooms
       const privateCode = [...createdCodes][3];
       const roomsAfterCreate = await httpRequest({ port, reqPath: '/api/rooms' });
       assert.equal(
@@ -362,7 +463,7 @@ async function runTests() {
       assert.equal(typeof fifth.json?.error, 'string');
       assert.ok(fifth.json.error.length > 0);
 
-      // Simulate child exit -> managed count drops and creation succeeds again
+      // Simulate child exit -> managed count drops
       const firstCode = [...createdCodes][0];
       spawnedExits.get(firstCode)();
       const healthAfterExit = await httpRequest({ port, reqPath: '/api/health' });
@@ -371,11 +472,115 @@ async function runTests() {
     }
   } finally {
     await pwa.close();
-    await mockEcho.close();
+    await roomEcho.close();
+    await defaultEcho.close();
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 
-  // 5. Beacon TTL expiry & malformed private flag rejection
+  // 5. defaultSpawnRoom: fallback port parsing, premature/signal exit, and close() killing in-flight spawn
+  {
+    const fallbackEcho = await startMockWsEchoServer('ECHO_FALLBACK:');
+    const tmpRootSpawn = fs.mkdtempSync(path.join(os.tmpdir(), 'kaos-pwa-spawn-'));
+    const capturedArgs = [];
+    let spawnMode = 'fallback_port';
+    let inFlightChild = null;
+
+    const pwaSpawn = createPwaServer({
+      root: tmpRootSpawn,
+      host: '127.0.0.1',
+      port: 0,
+      udpPort: 0,
+      godotBin: process.execPath, // guaranteed existing binary path; intercepted by spawnFn
+      spawnFn: (_bin, args) => {
+        capturedArgs.push(args);
+        const child = createFakeChild();
+        if (spawnMode === 'fallback_port') {
+          const codeArg = args.find((a) => a.startsWith('--code=')) || '--code=XXXX';
+          queueMicrotask(() => {
+            child.stdout.emit(
+              'data',
+              Buffer.from(`KAOS_SERVER_READY port=${fallbackEcho.port} ${codeArg.slice(2)}\n`),
+            );
+          });
+        } else if (spawnMode === 'signal_exit_race') {
+          // Emit ready AND immediately mark killed by signal before microtask resumes handleCreateRoom
+          queueMicrotask(() => {
+            child.stdout.emit('data', Buffer.from(`KAOS_SERVER_READY port=${fallbackEcho.port}\n`));
+            child.signalCode = 'SIGTERM';
+            child.emit('exit', null, 'SIGTERM');
+          });
+        } else if (spawnMode === 'hang_inflight') {
+          inFlightChild = child;
+        }
+        return child;
+      },
+    });
+
+    try {
+      const { port } = await pwaSpawn.start();
+
+      // 5a. KAOS_SERVER_READY fallback port overrides requested port and routes /ws/<CODE>
+      const created = await httpRequest({
+        port,
+        method: 'POST',
+        reqPath: '/api/rooms/create',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Yedek Port', private: true, map_index: 2, mode_index: 1 }),
+      });
+      assert.equal(created.status, 201);
+      assert.equal(created.json.port, fallbackEcho.port, 'Must adopt fallback port from KAOS_SERVER_READY');
+      assert.ok(capturedArgs[0].includes('--private'), 'Private flag forwarded to Godot CLI');
+      assert.ok(capturedArgs[0].includes('--map=2'));
+      assert.ok(capturedArgs[0].includes('--mode=1'));
+
+      const upgradeFallback = await sendRawUpgrade(
+        port,
+        created.json.ws_path,
+        'fallback-ok',
+        'ECHO_FALLBACK:',
+      );
+      assert.ok(upgradeFallback.startsWith('HTTP/1.1 101 Switching Protocols'));
+      assert.ok(upgradeFallback.includes('ECHO_FALLBACK:fallback-ok'));
+
+      // 5b. Signal exit race must NOT leak a managed slot
+      spawnMode = 'signal_exit_race';
+      const raced = await httpRequest({
+        port,
+        method: 'POST',
+        reqPath: '/api/rooms/create',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Sinyal Testi' }),
+      });
+      assert.equal(raced.status, 503);
+      assert.equal(pwaSpawn.managed.size, 1, 'Only the first healthy room remains in managed');
+
+      // 5c. close() kills an in-flight spawn and leaves zero leaked rooms
+      spawnMode = 'hang_inflight';
+      const pendingReq = httpRequest({
+        port,
+        method: 'POST',
+        reqPath: '/api/rooms/create',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Askida Kalan' }),
+      }).catch(() => null);
+
+      await waitFor(() => inFlightChild !== null);
+      assert.ok(inFlightChild, 'In-flight child process should have been spawned');
+      await pwaSpawn.close();
+      await pendingReq;
+
+      assert.ok(inFlightChild.killCalls >= 1, 'close() must kill in-flight spawned child');
+      assert.equal(pwaSpawn.managed.size, 0, 'managed must be empty after close()');
+      assert.equal(pwaSpawn.rooms.size, 0, 'rooms must be empty after close()');
+      console.log('  PASS: defaultSpawnRoom fallback port, signal-exit guard & in-flight close() cleanup');
+    } finally {
+      await pwaSpawn.close();
+      await fallbackEcho.close();
+      fs.rmSync(tmpRootSpawn, { recursive: true, force: true });
+    }
+  }
+
+  // 6. Beacon TTL expiry & malformed private flag rejection
   const tmpRootTtl = fs.mkdtempSync(path.join(os.tmpdir(), 'kaos-pwa-ttl-'));
   const pwaTtl = createPwaServer({
     root: tmpRootTtl,
@@ -386,7 +591,6 @@ async function runTests() {
   });
   try {
     const { port, udpPort } = await pwaTtl.start();
-    // Malformed private flag (non-boolean) must be ignored fail-closed
     await sendUdpJson(udpPort, {
       proto: 'kaos_room_v1',
       code: 'BAD1',
@@ -420,7 +624,7 @@ async function runTests() {
     fs.rmSync(tmpRootTtl, { recursive: true, force: true });
   }
 
-  // 6. Unavailable Godot binary -> can_create: false & POST /api/rooms/create returns 503
+  // 7. Unavailable Godot binary -> can_create: false & POST /api/rooms/create returns 503
   const tmpRoot2 = fs.mkdtempSync(path.join(os.tmpdir(), 'kaos-pwa-nogodot-'));
   const pwaNoGodot = createPwaServer({
     root: tmpRoot2,

@@ -251,27 +251,19 @@ function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   });
 }
 
-function defaultSpawnRoom({
-  code,
-  port,
-  name,
-  mapIndex,
-  modeIndex,
-  isPrivate,
-  projectRoot,
-  godotBin,
-  onExit,
-}) {
-  const binPath = resolveGodotBin(godotBin);
-  if (!binPath) {
-    return Promise.reject(
-      Object.assign(new Error('Godot binary not found'), {
-        statusCode: 503,
-        publicMessage: 'Oda sunucusu şu anda kullanılamıyor (Godot bulunamadı).',
-      }),
-    );
+export function parseServerReadyPort(line, fallbackPort) {
+  if (typeof line !== 'string' || !line.includes('KAOS_SERVER_READY')) return null;
+  const match = line.match(/\bport=(\d+)\b/);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 65535) {
+      return parsed;
+    }
   }
+  return fallbackPort;
+}
 
+export function buildGodotServerArgs({ projectRoot, port, code, mapIndex, modeIndex, name, isPrivate }) {
   const args = [
     '--headless',
     '--path',
@@ -286,16 +278,53 @@ function defaultSpawnRoom({
     '--idle-exit=60',
   ];
   if (isPrivate) args.push('--private');
+  return args;
+}
+
+function defaultSpawnRoom({
+  code,
+  port,
+  name,
+  mapIndex,
+  modeIndex,
+  isPrivate,
+  projectRoot,
+  godotBin,
+  spawnFn = spawn,
+  onSpawn,
+  onExit,
+}) {
+  const binPath = resolveGodotBin(godotBin);
+  if (!binPath) {
+    return Promise.reject(
+      Object.assign(new Error('Godot binary not found'), {
+        statusCode: 503,
+        publicMessage: 'Oda sunucusu şu anda kullanılamıyor (Godot bulunamadı).',
+      }),
+    );
+  }
+
+  const args = buildGodotServerArgs({
+    projectRoot,
+    port,
+    code,
+    mapIndex,
+    modeIndex,
+    name,
+    isPrivate,
+  });
 
   return new Promise((resolve, reject) => {
     let settled = false;
     let exited = false;
     let stdoutBuf = '';
-    const child = spawn(binPath, args, {
+    const child = spawnFn(binPath, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
-    if (child.stderr) child.stderr.resume();
+    if (child.stderr && typeof child.stderr.resume === 'function') {
+      child.stderr.resume();
+    }
 
     const fireExit = () => {
       if (exited) return;
@@ -310,6 +339,10 @@ function defaultSpawnRoom({
         // ignore termination errors
       }
     };
+
+    if (typeof onSpawn === 'function') {
+      onSpawn(killChild);
+    }
 
     const timer = setTimeout(() => {
       if (settled) return;
@@ -329,10 +362,11 @@ function defaultSpawnRoom({
       const lines = stdoutBuf.split(/\r?\n/);
       stdoutBuf = lines.pop() || '';
       for (const line of lines) {
-        if (line.includes('KAOS_SERVER_READY')) {
+        const boundPort = parseServerReadyPort(line, port);
+        if (boundPort !== null) {
           settled = true;
           clearTimeout(timer);
-          resolve({ ip: '127.0.0.1', port, child, kill: killChild });
+          resolve({ ip: '127.0.0.1', port: boundPort, child, kill: killChild });
           return;
         }
       }
@@ -382,7 +416,12 @@ function sendJson(res, statusCode, payload) {
 
 function proxyUpgradeSocket(req, clientSocket, head, targetIp, targetPort) {
   let established = false;
+  let sending502 = false;
   const upstream = net.connect(targetPort, targetIp, () => {
+    if (clientSocket.destroyed) {
+      upstream.destroy();
+      return;
+    }
     established = true;
     const hostHeader = formatHostPort(targetIp, targetPort);
     let rawReq = `${req.method} ${req.url || '/'} HTTP/${req.httpVersion}\r\n`;
@@ -399,17 +438,22 @@ function proxyUpgradeSocket(req, clientSocket, head, targetIp, targetPort) {
   });
 
   const cleanup = () => {
-    if (!clientSocket.destroyed) clientSocket.destroy();
+    if (!sending502 && !clientSocket.destroyed) clientSocket.destroy();
     if (!upstream.destroyed) upstream.destroy();
   };
 
   upstream.on('error', () => {
     if (!established && !clientSocket.destroyed) {
-      clientSocket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      sending502 = true;
+      clientSocket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+      if (!upstream.destroyed) upstream.destroy();
+      return;
     }
     cleanup();
   });
   clientSocket.on('error', cleanup);
+  clientSocket.once('close', cleanup);
+  upstream.once('close', cleanup);
 }
 
 export function createPwaServer(opts = {}) {
@@ -422,13 +466,16 @@ export function createPwaServer(opts = {}) {
   const roomTtlMs = opts.roomTtlMs !== undefined ? Number(opts.roomTtlMs) : DEFAULT_ROOM_TTL_MS;
   const projectRoot = path.resolve(opts.projectRoot || DEFAULT_PROJECT_ROOT);
   const godotBin = opts.godotBin;
+  const spawnFn = typeof opts.spawnFn === 'function' ? opts.spawnFn : spawn;
   const customSpawnRoom = typeof opts.spawnRoom === 'function' ? opts.spawnRoom : null;
 
   const rooms = new Map(); // code -> room record
-  const managed = new Map(); // code -> { code, ip, port, kill, child }
+  const managed = new Map(); // code -> { code, ip, port, isPrivate, kill, child }
   const inFlightCodes = new Set();
   const inFlightPorts = new Set();
+  const inFlightKillers = new Set();
   let pendingSpawns = 0;
+  let closed = false;
   let boundHttpPort = port;
   let boundUdpPort = typeof udpPort === 'number' ? udpPort : null;
   let udpSocket = null;
@@ -503,6 +550,14 @@ export function createPwaServer(opts = {}) {
   }
 
   function stopAllManaged() {
+    for (const killFn of [...inFlightKillers]) {
+      inFlightKillers.delete(killFn);
+      try {
+        killFn();
+      } catch {
+        // ignore child termination errors
+      }
+    }
     for (const [code, entry] of [...managed.entries()]) {
       try {
         if (typeof entry.kill === 'function') {
@@ -547,9 +602,17 @@ export function createPwaServer(opts = {}) {
       return;
     }
 
+    if (closed) {
+      sendJson(res, 503, {
+        error: 'Sunucu kapatılıyor.',
+      });
+      return;
+    }
+
     pruneRooms();
     let code;
     let allocatedPort;
+    let activeKiller = null;
     pendingSpawns += 1;
     try {
       code = generateUniqueCode(rooms, managed, inFlightCodes);
@@ -579,6 +642,20 @@ export function createPwaServer(opts = {}) {
         cleanupManagedRoom(code);
       };
 
+      const onSpawn = (killFn) => {
+        if (typeof killFn !== 'function') return;
+        activeKiller = killFn;
+        inFlightKillers.add(killFn);
+        if (closed) {
+          inFlightKillers.delete(killFn);
+          try {
+            killFn();
+          } catch {
+            // ignore
+          }
+        }
+      };
+
       const spawner = customSpawnRoom || defaultSpawnRoom;
       const result =
         (await spawner({
@@ -591,10 +668,38 @@ export function createPwaServer(opts = {}) {
           isPrivate,
           projectRoot,
           godotBin,
+          spawnFn,
+          onSpawn,
           onExit,
         })) || {};
 
-      if (result.child && result.child.exitCode !== null) {
+      if (activeKiller) {
+        inFlightKillers.delete(activeKiller);
+        activeKiller = null;
+      }
+
+      const killResult = () => {
+        try {
+          if (typeof result.kill === 'function') result.kill();
+          else if (result.child && !result.child.killed) result.child.kill();
+        } catch {
+          // ignore
+        }
+      };
+
+      if (closed) {
+        killResult();
+        if (!res.headersSent && !res.writableEnded) {
+          sendJson(res, 503, { error: 'Sunucu kapatılıyor.' });
+        }
+        return;
+      }
+
+      if (
+        exitHandled ||
+        (result.child && (result.child.exitCode !== null || result.child.signalCode !== null))
+      ) {
+        killResult();
         throw Object.assign(new Error('Spawned room already exited'), {
           statusCode: 503,
           publicMessage: 'Oda sunucusu başlatılırken kapandı.',
@@ -642,11 +747,14 @@ export function createPwaServer(opts = {}) {
         port: actualPort,
       });
     } catch (err) {
-      sendJson(res, err.statusCode || 503, {
-        error: err.publicMessage || 'Oda başlatılamadı. Lütfen tekrar deneyin.',
-      });
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, err.statusCode || 503, {
+          error: err.publicMessage || 'Oda başlatılamadı. Lütfen tekrar deneyin.',
+        });
+      }
     } finally {
       pendingSpawns -= 1;
+      if (activeKiller) inFlightKillers.delete(activeKiller);
       if (code) inFlightCodes.delete(code);
       if (allocatedPort) inFlightPorts.delete(allocatedPort);
     }
@@ -832,6 +940,7 @@ export function createPwaServer(opts = {}) {
   }
 
   async function close() {
+    closed = true;
     if (pruneTimer) {
       clearInterval(pruneTimer);
       pruneTimer = null;
