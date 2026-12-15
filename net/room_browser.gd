@@ -1,0 +1,247 @@
+class_name RoomBrowser
+extends Node
+## Birleşik açık oda tarayıcısı: LAN UDP keşfi (LanDiscovery) + HTTP dizini (/api/rooms).
+## Aynı oda kodunu tekilleştirir; masaüstünde LAN bağlantısını, Web/PWA'da WSS proxy'yi önceler.
+
+signal rooms_changed(rooms: Array)
+
+const HTTP_POLL_INTERVAL := 2.5
+const LAN_POLL_INTERVAL := 0.25
+const DEFAULT_DESKTOP_HTTP_ORIGIN := "http://127.0.0.1:8080"
+const DEFAULT_DESKTOP_WS_ORIGIN := "ws://127.0.0.1:8080"
+
+var _lan := LanDiscovery.new()
+var _http: HTTPRequest = null
+var _http_origin := ""
+var _ws_origin := ""
+var _browsing := false
+var _http_in_flight := false
+var _http_timer := 0.0
+var _lan_timer := 0.0
+var _lan_rooms: Array[Dictionary] = []
+var _http_rooms: Array[Dictionary] = []
+var _merged: Array[Dictionary] = []
+var _last_sig := "[]"
+
+
+func _init() -> void:
+	_init_default_origins()
+
+
+func _ready() -> void:
+	_ensure_http()
+
+
+func _exit_tree() -> void:
+	stop_browsing()
+
+
+static func merge_rooms(lan_rooms: Array, http_rooms: Array, is_web: bool, ws_origin: String) -> Array[Dictionary]:
+	var ws_base := ws_origin.strip_edges().trim_suffix("/")
+	var by_code := {}
+	var order: Array[String] = []
+	var primary_is_http := is_web
+
+	if primary_is_http:
+		_append_normalized_rooms(http_rooms, true, ws_base, by_code, order)
+		_append_normalized_rooms(lan_rooms, false, ws_base, by_code, order)
+	else:
+		_append_normalized_rooms(lan_rooms, false, ws_base, by_code, order)
+		_append_normalized_rooms(http_rooms, true, ws_base, by_code, order)
+
+	var out: Array[Dictionary] = []
+	for code in order:
+		out.append((by_code[code] as Dictionary).duplicate())
+	return out
+
+
+static func _append_normalized_rooms(items: Array, from_http: bool, ws_base: String, by_code: Dictionary, order: Array[String]) -> void:
+	for item in items:
+		if not (item is Dictionary):
+			continue
+		var d: Dictionary = item
+		if bool(d.get("private", false)) or bool(d.get("is_private", false)):
+			continue
+		var code := NetRoom.normalize_code(String(d.get("code", "")))
+		if code == "" or by_code.has(code):
+			continue
+		var url := ""
+		if from_http:
+			var ws_path := String(d.get("ws_path", "")).strip_edges()
+			if ws_path == "":
+				var direct := String(d.get("url", "")).strip_edges()
+				if direct != "":
+					url = direct
+				else:
+					ws_path = "/ws/" + code
+			if url == "":
+				if not ws_path.begins_with("/"):
+					ws_path = "/" + ws_path
+				url = (ws_base + ws_path) if ws_base != "" else ws_path
+		else:
+			url = String(d.get("url", "")).strip_edges()
+		if url == "":
+			continue
+		var rname := String(d.get("name", "")).strip_edges()
+		if rname == "":
+			rname = "Oda %s" % code
+		var default_src := "Sunucu" if from_http else "Wi-Fi"
+		var src := String(d.get("source", default_src)).strip_edges()
+		if src == "":
+			src = default_src
+		by_code[code] = {
+			"code": code,
+			"name": rname,
+			"host": String(d.get("host", "")),
+			"players": maxi(0, int(d.get("players", 0))),
+			"max_players": maxi(1, int(d.get("max_players", NetRoom.MAX_PLAYERS))),
+			"map_index": int(d.get("map_index", 0)),
+			"mode_index": int(d.get("mode_index", 0)),
+			"state": int(d.get("state", NetRoom.STATE_LOBBY)),
+			"url": url,
+			"source": src,
+		}
+		order.append(code)
+
+
+func set_api_origin(http_origin: String, ws_origin: String) -> void:
+	_http_origin = http_origin.strip_edges().trim_suffix("/")
+	_ws_origin = ws_origin.strip_edges().trim_suffix("/")
+	_recompute_rooms()
+
+
+func start_browsing() -> void:
+	_browsing = true
+	if not OS.has_feature("web"):
+		_lan.start_listening()
+	refresh_now()
+
+
+func stop_browsing() -> void:
+	_browsing = false
+	_lan.stop_listening()
+	if _http != null and _http_in_flight:
+		_http.cancel_request()
+		_http_in_flight = false
+
+
+func refresh_now() -> void:
+	_lan_timer = LAN_POLL_INTERVAL
+	_http_timer = HTTP_POLL_INTERVAL
+	_poll_lan()
+	_fetch_http()
+
+
+func get_rooms() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for r in _merged:
+		out.append(r.duplicate())
+	return out
+
+
+func resolve_lan_code(code: String) -> String:
+	var norm := NetRoom.normalize_code(code)
+	if norm == "":
+		return ""
+	var now := _now_sec()
+	_lan.poll(now)
+	var found := _lan.resolve_private_code(norm, now)
+	var url := String(found.get("url", ""))
+	if url != "":
+		return url
+	for r in _merged:
+		if String(r.get("code", "")) == norm:
+			return String(r.get("url", ""))
+	return ""
+
+
+func _process(delta: float) -> void:
+	if not _browsing:
+		return
+	_lan_timer -= delta
+	if _lan_timer <= 0.0:
+		_lan_timer = LAN_POLL_INTERVAL
+		_poll_lan()
+	_http_timer -= delta
+	if _http_timer <= 0.0:
+		_http_timer = HTTP_POLL_INTERVAL
+		_fetch_http()
+
+
+func _init_default_origins() -> void:
+	if OS.has_feature("web"):
+		var origin := str(JavaScriptBridge.eval("window.location.origin || ''")).strip_edges()
+		var proto := str(JavaScriptBridge.eval("window.location.protocol || ''")).strip_edges()
+		var host := str(JavaScriptBridge.eval("window.location.host || ''")).strip_edges()
+		if origin != "":
+			_http_origin = origin.trim_suffix("/")
+		if host != "":
+			var ws_scheme := "wss://" if proto == "https:" else "ws://"
+			_ws_origin = ws_scheme + host
+	else:
+		_http_origin = DEFAULT_DESKTOP_HTTP_ORIGIN
+		_ws_origin = DEFAULT_DESKTOP_WS_ORIGIN
+
+
+func _ensure_http() -> void:
+	if _http != null:
+		return
+	_http = HTTPRequest.new()
+	_http.timeout = 2.0
+	add_child(_http)
+	_http.request_completed.connect(_on_http_completed)
+
+
+func _poll_lan() -> void:
+	var now := _now_sec()
+	_lan.poll(now)
+	_lan_rooms = _lan.get_public_rooms(now)
+	_recompute_rooms()
+
+
+func _fetch_http() -> void:
+	if _http_origin == "" or _http_in_flight or not is_inside_tree():
+		return
+	_ensure_http()
+	var err := _http.request(_http_origin + "/api/rooms")
+	if err == OK:
+		_http_in_flight = true
+
+
+func _on_http_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_http_in_flight = false
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		if not _http_rooms.is_empty():
+			_http_rooms.clear()
+			_recompute_rooms()
+		return
+	var json := JSON.new()
+	if json.parse(body.get_string_from_utf8()) != OK:
+		if not _http_rooms.is_empty():
+			_http_rooms.clear()
+			_recompute_rooms()
+		return
+	var raw_list: Array = []
+	if json.data is Array:
+		raw_list = json.data
+	elif json.data is Dictionary and json.data.get("rooms") is Array:
+		raw_list = json.data.get("rooms")
+	var parsed: Array[Dictionary] = []
+	for item in raw_list:
+		if item is Dictionary:
+			parsed.append(item)
+	_http_rooms = parsed
+	_recompute_rooms()
+
+
+func _recompute_rooms() -> void:
+	var next := merge_rooms(_lan_rooms, _http_rooms, OS.has_feature("web"), _ws_origin)
+	var sig := JSON.stringify(next)
+	if sig != _last_sig:
+		_last_sig = sig
+		_merged = next
+		rooms_changed.emit(get_rooms())
+
+
+static func _now_sec() -> float:
+	return float(Time.get_ticks_msec()) * 0.001
