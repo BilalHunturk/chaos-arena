@@ -101,7 +101,7 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 			f.attack_cd, f.special_cd, f.special2_cd, f.hitstop, f.slow_timer, f.bleed_time,
 			f.lunging, f.lunge_timer, f.whirl_timer, f.tether_timer, f.tether_pos, f.tether_radius,
 			f.orbit_timer, f.orbit_angle, f.slamming, f.echo_timer, f.pull_timer, String(f.pull_kind),
-			f.fermans.map(func(x): return String(x)),
+			f.fermans.map(func(x): return String(x)), f.swap_window,
 		])
 
 	var projs: Array = []
@@ -138,6 +138,7 @@ static func pack_world(w: World, events: Array, acks: Dictionary) -> Dictionary:
 	return {
 		"t": "snap",
 		"tick": w.tick,
+		"cd": w.countdown_timer,
 		"acks": acks.duplicate(),
 		"f": fighters_arr,
 		"p": projs,
@@ -172,6 +173,7 @@ static func snapshot_positions(snap: Dictionary) -> Dictionary:
 ## Sunucu durum paketini istemcinin yerel World örneğine uygular; olayları döndürür.
 static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 	w.tick = int(snap.get("tick", w.tick))
+	w.countdown_timer = float(snap.get("cd", 0.0))
 	var seen := {}
 	for row in snap.get("f", []):
 		var id: int = int(row[0])
@@ -231,6 +233,8 @@ static func apply_snapshot(w: World, snap: Dictionary) -> Array[Dictionary]:
 			f.fermans.clear()
 			for fm in row[45]:
 				f.fermans.append(StringName(fm))
+		if row.size() > 46:
+			f.swap_window = float(row[46])
 	for id in w.fighters.keys():
 		if not seen.has(id):
 			w.fighters.erase(id)

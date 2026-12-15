@@ -16,6 +16,10 @@ var host_id := -1
 var state := STATE_LOBBY
 var map_index := 0
 var mode_index := 0  ## 0: Bayrak Kapma, 1: Sancak Topu, 2: Surları Tut
+var room_name := ""
+var is_private := false
+var fill_bots := false
+var bot_names := {}  ## bot_id (int) -> String
 var players := {}  ## peer_id -> {id, name, team, char_id, slot1, slot2}
 var session_wins := {}  ## peer_id -> int (odadaki toplam galibiyet)
 
@@ -139,7 +143,11 @@ func record_winner(winner_team: int) -> void:
 
 
 func player_name_of(peer_id: int) -> String:
-	return String(players[peer_id].name) if players.has(peer_id) else "Oyuncu %d" % peer_id
+	if players.has(peer_id):
+		return String(players[peer_id].name)
+	if bot_names.has(peer_id):
+		return String(bot_names[peer_id])
+	return "Oyuncu %d" % peer_id
 
 
 func to_dict() -> Dictionary:
@@ -151,7 +159,10 @@ func to_dict() -> Dictionary:
 		list.append([p.id, p.name, p.team, String(p.char_id), String(p.slot1), String(p.slot2), int(session_wins.get(id, 0))])
 	return {
 		"code": code, "host_id": host_id, "state": state,
-		"map_index": map_index, "mode_index": mode_index, "players": list,
+		"map_index": map_index, "mode_index": mode_index,
+		"room_name": room_name, "is_private": is_private,
+		"fill_bots": fill_bots, "bot_names": bot_names.duplicate(),
+		"players": list,
 	}
 
 
@@ -161,6 +172,14 @@ func apply_dict(d: Dictionary) -> void:
 	state = int(d.get("state", STATE_LOBBY))
 	map_index = int(d.get("map_index", 0))
 	mode_index = int(d.get("mode_index", 0))
+	room_name = String(d.get("room_name", ""))
+	is_private = bool(d.get("is_private", false))
+	fill_bots = bool(d.get("fill_bots", false))
+	bot_names.clear()
+	var bn = d.get("bot_names", {})
+	if bn is Dictionary:
+		for k in bn:
+			bot_names[int(k)] = String(bn[k])
 	players.clear()
 	session_wins.clear()
 	for row in d.get("players", []):

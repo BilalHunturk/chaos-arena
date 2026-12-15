@@ -7,11 +7,17 @@ signal room_updated(room: NetRoom)
 signal world_rebuilt(world: World, local_id: int)
 signal status_message(text: String)
 signal disconnected(reason: String)
+signal loadout_feedback(applied: bool, queued: bool, char_id: StringName)
+signal idle_timeout_reached()
 
 const MODE_OFFLINE := 0
 const MODE_HOST := 1
 const MODE_CLIENT := 2
 const MODE_DEDICATED := 3
+const PORT_MIN := 7777
+const PORT_MAX := 7790
+const BOT_ID_BASE := 101
+const BOT_ID_MAX := 106
 const SNAPSHOT_EVERY := 1  ## 60 Hz sim / 1 = 60 Hz snapshot (LAN; rakipler daha az geride çizilebilsin)
 const MAX_PENDING := 48
 const REDUNDANT_INPUTS := 4
@@ -26,6 +32,11 @@ var world: World
 var local_id := 1
 var local_name := "Oyuncu"
 var join_code := ""
+var active_port := 0
+var idle_exit_sec := 0.0
+var idle_elapsed := 0.0
+var _idle_notified := false
+var net_bot_ids: Array[int] = []
 
 # Sunucu tarafı girdi kuyrukları: peer_id -> {seq -> InputFrame} ve son onaylanan seq
 var _srv_inputs := {}
@@ -63,9 +74,34 @@ func is_host() -> bool:
 	return mode == MODE_HOST or mode == MODE_DEDICATED
 
 
-func host_room(port: int, player_name: String, map_idx := 0, fixed_code := "") -> Error:
+func _start_server_with_fallback(port: int) -> Error:
+	var candidates: Array[int] = []
+	if port >= PORT_MIN and port <= PORT_MAX:
+		for p in range(port, PORT_MAX + 1):
+			candidates.append(p)
+		for p in range(PORT_MIN, port):
+			candidates.append(p)
+	elif port > 0:
+		for offset in range(0, PORT_MAX - PORT_MIN + 1):
+			candidates.append(port + offset)
+	else:
+		candidates.append(port)
+		for p in range(PORT_MIN, PORT_MAX + 1):
+			candidates.append(p)
+	var last_err: Error = ERR_CANT_CREATE
+	for p in candidates:
+		var err := transport.start_server(p)
+		if err == OK:
+			active_port = p
+			return OK
+		last_err = err
+	active_port = 0
+	return last_err
+
+
+func host_room(port: int, player_name: String, map_idx := 0, fixed_code := "", room_name := "", mode_idx := 0, is_private := false) -> Error:
 	leave()
-	var err := transport.start_server(port)
+	var err := _start_server_with_fallback(port)
 	if err != OK:
 		return err
 	mode = MODE_HOST
@@ -73,21 +109,30 @@ func host_room(port: int, player_name: String, map_idx := 0, fixed_code := "") -
 	local_name = player_name
 	room = NetRoom.new(fixed_code)
 	room.map_index = clampi(map_idx, 0, MAPS.size() - 1)
+	room.mode_index = clampi(mode_idx, CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
+	room.room_name = room_name.strip_edges().left(32)
+	room.is_private = is_private
 	room.add_player(1, player_name)
 	_build_server_world(true)
 	room_updated.emit(room)
 	return OK
 
 
-func start_dedicated(port: int, map_idx := 0, fixed_code := "") -> Error:
+func start_dedicated(port: int, map_idx := 0, fixed_code := "", room_name := "", mode_idx := 0, is_private := false, p_idle_exit := 0.0) -> Error:
 	leave()
-	var err := transport.start_server(port)
+	var err := _start_server_with_fallback(port)
 	if err != OK:
 		return err
 	mode = MODE_DEDICATED
 	local_id = 0
+	idle_exit_sec = maxf(p_idle_exit, 0.0)
+	idle_elapsed = 0.0
+	_idle_notified = false
 	room = NetRoom.new(fixed_code)
 	room.map_index = clampi(map_idx, 0, MAPS.size() - 1)
+	room.mode_index = clampi(mode_idx, CtfRules.MODE_CTF, CtfRules.MODE_KOTH)
+	room.room_name = room_name.strip_edges().left(32)
+	room.is_private = is_private
 	_build_server_world(true)
 	return OK
 
@@ -108,6 +153,12 @@ func join_room(url: String, code: String, player_name: String) -> Error:
 func leave() -> void:
 	transport.close()
 	mode = MODE_OFFLINE
+	active_port = 0
+	idle_exit_sec = 0.0
+	idle_elapsed = 0.0
+	_idle_notified = false
+	net_bot_ids.clear()
+	room.bot_names.clear()
 	_srv_inputs.clear()
 	_srv_acks.clear()
 	_srv_events_acc.clear()
@@ -119,6 +170,15 @@ func leave() -> void:
 	_cli_recent.clear()
 	_cli_events.clear()
 	_cli_seq = 0
+
+
+func all_fighter_names() -> Dictionary:
+	var out := {}
+	for id in room.players:
+		out[int(id)] = String(room.players[id].name)
+	for bid in room.bot_names:
+		out[int(bid)] = String(room.bot_names[bid])
+	return out
 
 
 # --- Lobi & Maç Komutları (İstemci veya Ev Sahibi çağırır) ---------------
@@ -134,11 +194,19 @@ func request_team(team: int) -> void:
 
 func request_loadout(char_id: StringName, slot1: StringName, slot2: StringName) -> void:
 	if is_host():
-		if room.set_loadout(local_id, char_id, slot1, slot2):
-			_respawn_player_in_lobby(local_id)
-			_broadcast_room()
+		_apply_loadout_on_server(local_id, char_id, slot1, slot2)
 	elif transport.is_connected_client():
 		transport.send_to(1, {"t": "loadout", "c": String(char_id), "s1": String(slot1), "s2": String(slot2)})
+
+
+func request_fill_bots(enabled: bool) -> void:
+	if not is_host() and room.host_id != local_id:
+		return
+	if is_host():
+		room.fill_bots = enabled
+		_broadcast_room()
+	elif transport.is_connected_client():
+		transport.send_to(1, {"t": "fill_bots", "v": enabled})
 
 
 func request_map(map_idx: int) -> void:
@@ -238,8 +306,21 @@ func _step_server(host_input: InputFrame) -> Array[Dictionary]:
 			inputs[pid] = item.input
 			_srv_acks[pid] = int(item.seq)
 			_srv_last[pid] = item.input
+	for bid in net_bot_ids:
+		if world.fighters.has(bid):
+			inputs[bid] = BotAi.compute_input(world, bid)
 	var prev_winner := world.ctf.winner
 	world.step(inputs)
+	for ev in world.events:
+		if ev.get("type", "") == "ferman_offer":
+			var offer_all := bool(ev.get("all", false))
+			var offer_team := int(ev.get("team", -1))
+			for bid in net_bot_ids:
+				var bf: Fighter = world.fighters.get(bid)
+				if bf != null and (offer_all or bf.team == offer_team):
+					var pick := BotAi.pick_ferman_for_bot(bf, world.tick + bid * 71)
+					if pick != &"":
+						bf.add_ferman(pick)
 	# Lobi antrenman modunda maç bitmez, ölen 1 sn'de hemen doğar!
 	if room.state == NetRoom.STATE_LOBBY:
 		world.ctf.time_left = Tuning.MATCH_TIME
@@ -253,6 +334,16 @@ func _step_server(host_input: InputFrame) -> Array[Dictionary]:
 		room.state = NetRoom.STATE_POST
 		room.record_winner(world.ctf.winner)
 		_broadcast_room()
+
+	if mode == MODE_DEDICATED and idle_exit_sec > 0.0:
+		if room.players.is_empty():
+			idle_elapsed += 1.0 / Tuning.TICK_RATE
+			if idle_elapsed >= idle_exit_sec and not _idle_notified:
+				_idle_notified = true
+				idle_timeout_reached.emit()
+		else:
+			idle_elapsed = 0.0
+			_idle_notified = false
 
 	_srv_events_acc.append_array(world.events)
 	if world.tick % SNAPSHOT_EVERY == 0:
@@ -362,14 +453,26 @@ func _on_peer_connected(_peer_id: int) -> void:
 func _on_peer_disconnected(peer_id: int) -> void:
 	if not is_host():
 		return
+	var prev_team := -1
+	if room.players.has(peer_id):
+		prev_team = int(room.players[peer_id].team)
+	elif world != null and world.fighters.has(peer_id):
+		prev_team = (world.fighters[peer_id] as Fighter).team
 	room.remove_player(peer_id)
 	_srv_inputs.erase(peer_id)
 	_srv_acks.erase(peer_id)
+	_srv_last.erase(peer_id)
+	_srv_qmin.erase(peer_id)
 	if world != null and world.fighters.has(peer_id):
 		var f: Fighter = world.fighters[peer_id]
 		if f.carrying != -1:
+			var ev_before := world.events.size()
 			world.ctf.on_fighter_died(world, f)
+			if world.events.size() > ev_before:
+				_srv_events_acc.append_array(world.events.slice(ev_before))
 		world.fighters.erase(peer_id)
+	if prev_team != -1 and room.state == NetRoom.STATE_MATCH and room.fill_bots:
+		_backfill_team_bot(prev_team)
 	_broadcast_room()
 
 
@@ -388,12 +491,17 @@ func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
 			if req_code != "" and req_code != room.code:
 				transport.send_to(from_id, {"t": "err", "m": "Oda kodu geçersiz: %s" % req_code})
 				return
+			var already := room.players.has(from_id)
 			var rec := room.add_player(from_id, String(msg.get("name", "")))
 			if rec.is_empty():
 				transport.send_to(from_id, {"t": "err", "m": "Oda dolu (en fazla 6 kişi)."})
 				return
+			idle_elapsed = 0.0
+			_idle_notified = false
 			_srv_inputs[from_id] = []
 			_srv_acks[from_id] = 0
+			if not already and room.state == NetRoom.STATE_MATCH:
+				_evict_team_bot(int(rec.team))
 			_spawn_fighter_from_room(from_id)
 			_broadcast_room()
 			transport.send_to(from_id, {"t": "world_init", "map": room.map_index, "mode": room.mode_index, "state": room.state})
@@ -403,8 +511,15 @@ func _handle_server_packet(from_id: int, t: String, msg: Dictionary) -> void:
 				_respawn_player_in_lobby(from_id)
 				_broadcast_room()
 		"loadout":
-			if room.set_loadout(from_id, StringName(msg.get("c", "chain")), StringName(msg.get("s1", "")), StringName(msg.get("s2", ""))):
-				_respawn_player_in_lobby(from_id)
+			_apply_loadout_on_server(
+				from_id,
+				StringName(msg.get("c", "chain")),
+				StringName(msg.get("s1", "")),
+				StringName(msg.get("s2", ""))
+			)
+		"fill_bots":
+			if from_id == room.host_id:
+				room.fill_bots = bool(msg.get("v", false))
 				_broadcast_room()
 		"map":
 			if from_id == room.host_id:
@@ -459,6 +574,12 @@ func _handle_client_packet(t: String, msg: Dictionary) -> void:
 			render_interp = NetInterp.new(local_id, SNAPSHOT_EVERY)
 			world_rebuilt.emit(world, local_id)
 			room_updated.emit(room)
+		"loadout_ack":
+			loadout_feedback.emit(
+				bool(msg.get("a", false)),
+				bool(msg.get("q", false)),
+				StringName(msg.get("c", ""))
+			)
 		"snap":
 			if world == null:
 				world = World.new(MapData.load_file(MAPS[clampi(room.map_index, 0, MAPS.size() - 1)]))
@@ -473,14 +594,123 @@ func _build_server_world(lobby_mode: bool) -> void:
 	var map := MapData.load_file(MAPS[clampi(room.map_index, 0, MAPS.size() - 1)])
 	world = World.new(map, room.mode_index)
 	room.state = NetRoom.STATE_LOBBY if lobby_mode else NetRoom.STATE_MATCH
+	net_bot_ids.clear()
+	room.bot_names.clear()
 	var ids := room.players.keys()
 	ids.sort()
 	for id in ids:
 		_spawn_fighter_from_room(id)
+	if not lobby_mode:
+		world.start_countdown()
+		if room.fill_bots:
+			for team in 2:
+				while _world_team_count(team) < 3:
+					if _add_team_bot(team) == -1:
+						break
 	_srv_events_acc.clear()
 	transport.broadcast({"t": "world_init", "map": room.map_index, "mode": room.mode_index, "state": room.state})
 	transport.broadcast(NetCodec.pack_world(world, [], _srv_acks))
 	world_rebuilt.emit(world, local_id)
+
+
+func _world_team_count(team: int) -> int:
+	if world == null:
+		return 0
+	var n := 0
+	for id in world.fighters:
+		if (world.fighters[id] as Fighter).team == team:
+			n += 1
+	return n
+
+
+func _next_free_bot_id() -> int:
+	for bid in range(BOT_ID_BASE, BOT_ID_MAX + 1):
+		if not net_bot_ids.has(bid) and (world == null or not world.fighters.has(bid)):
+			return bid
+	return -1
+
+
+func _pick_bot_char(team: int, bot_id: int) -> StringName:
+	var used := {}
+	if world != null:
+		for id in world.fighters:
+			var f: Fighter = world.fighters[id]
+			if f.team == team:
+				used[f.char_id] = true
+	for i in CharacterDefs.IDS.size():
+		var cid := CharacterDefs.IDS[(bot_id + i) % CharacterDefs.IDS.size()]
+		if not used.has(cid):
+			return cid
+	return CharacterDefs.IDS[bot_id % CharacterDefs.IDS.size()]
+
+
+func _add_team_bot(team: int) -> int:
+	if world == null:
+		return -1
+	var bid := _next_free_bot_id()
+	if bid == -1:
+		return -1
+	var cid := _pick_bot_char(team, bid)
+	var lo := CharacterDefs.default_loadout(cid)
+	world.add_fighter(bid, team, cid, lo)
+	net_bot_ids.append(bid)
+	room.bot_names[bid] = "Bot %s" % String(CharacterDefs.get_def(cid).name)
+	return bid
+
+
+func _evict_team_bot(team: int) -> bool:
+	if world == null:
+		return false
+	var candidate_id := -1
+	var carrier_id := -1
+	for bid in net_bot_ids:
+		var f: Fighter = world.fighters.get(bid)
+		if f == null or f.team != team:
+			continue
+		if f.carrying == -1:
+			candidate_id = bid
+			break
+		elif carrier_id == -1:
+			carrier_id = bid
+	var target_id := candidate_id if candidate_id != -1 else carrier_id
+	if target_id == -1:
+		return false
+	var victim: Fighter = world.fighters.get(target_id)
+	if victim != null and victim.carrying != -1:
+		var ev_before := world.events.size()
+		world.ctf.on_fighter_died(world, victim)
+		if world.events.size() > ev_before:
+			_srv_events_acc.append_array(world.events.slice(ev_before))
+	world.fighters.erase(target_id)
+	net_bot_ids.erase(target_id)
+	room.bot_names.erase(target_id)
+	return true
+
+
+func _backfill_team_bot(team: int) -> void:
+	if world == null or room.state != NetRoom.STATE_MATCH or not room.fill_bots:
+		return
+	if _world_team_count(team) >= 3:
+		return
+	_add_team_bot(team)
+
+
+func _apply_loadout_on_server(pid: int, char_id: StringName, slot1: StringName, slot2: StringName) -> void:
+	if not room.set_loadout(pid, char_id, slot1, slot2):
+		return
+	var p: Dictionary = room.players[pid]
+	var res := {"applied": false, "queued": false}
+	if world != null and world.fighters.has(pid):
+		res = world.request_fighter_loadout(pid, p.char_id, p.slot1, p.slot2, room.state == NetRoom.STATE_LOBBY)
+	_broadcast_room()
+	var applied := bool(res.get("applied", false))
+	var queued := bool(res.get("queued", false))
+	if pid == local_id:
+		loadout_feedback.emit(applied, queued, p.char_id)
+	else:
+		transport.send_to(pid, {
+			"t": "loadout_ack", "a": applied, "q": queued, "c": String(p.char_id),
+		})
 
 
 func _start_match_on_server() -> void:
