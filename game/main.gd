@@ -53,6 +53,7 @@ var _demo_fired := 0
 var _solo_bot_ids: Array[int] = []
 var _solo_names := {}
 var _pending_initial_loadout := false
+var _cli_hitbox := false
 
 var _web_health_http: HTTPRequest
 var _web_health_in_flight := false
@@ -142,7 +143,8 @@ func _ready() -> void:
 	background.camera = camera
 	add_child(background)
 	view = WorldView.new()
-	view.debug_hitboxes = args.has("--hitbox")
+	_cli_hitbox = args.has("--hitbox")
+	view.debug_hitboxes = _cli_hitbox
 	add_child(view)
 	hud = Hud.new()
 	add_child(hud)
@@ -175,6 +177,10 @@ func _ready() -> void:
 	)
 	add_child(lobby_ui)
 
+	ferman_ui = FermanUi.new()
+	ferman_ui.ferman_chosen.connect(_on_ferman_chosen)
+	add_child(ferman_ui)
+
 	room_browser = RoomBrowser.new()
 	room_browser.rooms_changed.connect(func(rooms: Array):
 		if menu_ui != null:
@@ -189,16 +195,16 @@ func _ready() -> void:
 	menu_ui.web_create_room_requested.connect(_start_web_create_room)
 	menu_ui.join_requested.connect(_start_join)
 	menu_ui.refresh_rooms_requested.connect(func(): room_browser.refresh_now())
-	menu_ui.settings_requested.connect(func(): settings_ui.open())
+	menu_ui.settings_requested.connect(_open_settings_ui)
 	menu_ui.loadout_requested.connect(_toggle_loadout_panel)
 	add_child(menu_ui)
 	menu_ui.set_selected_char(player_char)
 
 	pause_ui = PauseUi.new()
 	pause_ui.pause_requested.connect(_open_pause_menu)
-	pause_ui.resume_requested.connect(func(): pass)
+	pause_ui.resume_requested.connect(_sync_ferman_pause_state)
 	pause_ui.loadout_requested.connect(_toggle_loadout_panel)
-	pause_ui.settings_requested.connect(func(): settings_ui.open())
+	pause_ui.settings_requested.connect(_open_settings_ui)
 	pause_ui.restart_requested.connect(_restart_offline_match)
 	pause_ui.return_lobby_requested.connect(func(): net.request_return_lobby())
 	pause_ui.quit_to_menu_requested.connect(_return_to_menu)
@@ -206,14 +212,11 @@ func _ready() -> void:
 
 	settings_ui = SettingsUi.new()
 	settings_ui.bind_store(settings)
+	settings_ui.closed.connect(_sync_ferman_pause_state)
 	add_child(settings_ui)
 
 	touch_controls = TouchControls.new()
 	add_child(touch_controls)
-
-	ferman_ui = FermanUi.new()
-	ferman_ui.ferman_chosen.connect(_on_ferman_chosen)
-	add_child(ferman_ui)
 
 	_apply_settings()
 	solo_player_name = cli_name
@@ -232,6 +235,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_cancel_web_create()
 	if lan_discovery != null:
 		lan_discovery.stop_advertising()
 	if room_browser != null:
@@ -242,6 +246,8 @@ func _apply_settings() -> void:
 	settings.apply_audio_and_display()
 	if view != null:
 		view.shake_scale = settings.screen_shake
+		if not settings.dev_mode and not _cli_hitbox:
+			view.debug_hitboxes = false
 	if hud != null:
 		hud.show_minimap = settings.show_minimap
 		hud.dev_mode = settings.dev_mode
@@ -268,6 +274,7 @@ func _show_menu(msg := "", is_error := false) -> void:
 	if OS.has_feature("web"):
 		_check_web_health()
 	_sync_swap_ui()
+	_sync_ferman_pause_state()
 
 
 func _hide_menu() -> void:
@@ -278,6 +285,13 @@ func _hide_menu() -> void:
 	if room_browser != null:
 		room_browser.stop_browsing()
 	_sync_swap_ui()
+	_sync_ferman_pause_state()
+
+
+func _open_settings_ui() -> void:
+	if settings_ui != null:
+		settings_ui.open()
+	_sync_ferman_pause_state()
 
 
 func _open_pause_menu() -> void:
@@ -289,6 +303,7 @@ func _open_pause_menu() -> void:
 	var is_host_user := net.is_host() or (is_net and net.room.host_id == local_id)
 	var in_match := is_net and net.room.state == NetRoom.STATE_MATCH
 	pause_ui.open_pause(is_net, is_host_user, in_match)
+	_sync_ferman_pause_state()
 
 
 func _toggle_loadout_panel() -> void:
@@ -296,9 +311,11 @@ func _toggle_loadout_panel() -> void:
 		pause_ui.close_pause()
 	loadout_panel.toggle()
 	_sync_swap_ui()
+	_sync_ferman_pause_state()
 
 
 func _start_quick_match(pname: String, map_idx: int, mode_idx: int, team_size: int) -> void:
+	_cancel_web_create()
 	net.leave()
 	lan_discovery.stop_advertising()
 	_pending_initial_loadout = false
@@ -316,6 +333,7 @@ func _start_quick_match(pname: String, map_idx: int, mode_idx: int, team_size: i
 
 
 func _start_training(pname: String) -> void:
+	_cancel_web_create()
 	net.leave()
 	lan_discovery.stop_advertising()
 	_pending_initial_loadout = false
@@ -338,6 +356,7 @@ func _start_host(
 	port := 7777,
 	fixed_code := ""
 ) -> void:
+	_cancel_web_create()
 	if map_idx >= 0:
 		map_index = clampi(map_idx, 0, MAPS.size() - 1)
 	if mode_idx >= 0:
@@ -354,6 +373,7 @@ func _start_host(
 
 
 func _start_join(pname: String, url: String, code: String) -> void:
+	_cancel_web_create()
 	var norm_code := NetRoom.normalize_code(code)
 	var target_url := url.strip_edges()
 	if OS.has_feature("web"):
@@ -377,6 +397,7 @@ func _start_join(pname: String, url: String, code: String) -> void:
 
 
 func _return_to_menu() -> void:
+	_cancel_web_create()
 	net.leave()
 	lan_discovery.stop_advertising()
 	_pending_initial_loadout = false
@@ -544,10 +565,23 @@ func _sync_swap_ui() -> void:
 		return
 	var allow_anytime := (net.room.state != NetRoom.STATE_MATCH) if net.is_networked() else training_mode
 	var me: Fighter = world.fighters.get(local_id) if world != null else null
-	var sw := me.swap_window if (me != null and me.alive) else 0.0
+	var sw := me.swap_window if (me != null and me.alive and me.carrying == -1) else 0.0
 	var pending: StringName = me.pending_char_id if me != null else &""
 	pause_ui.sync_swap_badge(sw, pending, allow_anytime)
 	loadout_panel.set_match_status(sw, pending, allow_anytime)
+
+
+func _sync_ferman_pause_state() -> void:
+	if dedicated_mode or ferman_ui == null:
+		return
+	var pause_open := pause_ui != null and pause_ui.is_pause_open()
+	var settings_open := settings_ui != null and settings_ui.is_open()
+	var menu_open := menu_ui != null and menu_ui.is_open()
+	var loadout_open := loadout_panel != null and loadout_panel.is_open()
+	var solo_paused := (not net.is_networked()) and (pause_open or settings_open)
+	var ui_blocking := menu_open or loadout_open or pause_open or settings_open
+	ferman_ui.set_process(not solo_paused)
+	ferman_ui.set_process_unhandled_input(not solo_paused and not ui_blocking)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -558,13 +592,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	if menu_ui.is_open():
 		if loadout_panel.is_open() and (event.physical_keycode == KEY_ESCAPE or event.physical_keycode == KEY_TAB):
 			loadout_panel.toggle()
+			_sync_ferman_pause_state()
 			get_viewport().set_input_as_handled()
 		return
 	if event.physical_keycode == KEY_ESCAPE:
 		if loadout_panel.is_open():
 			loadout_panel.toggle()
+			_sync_ferman_pause_state()
 		elif pause_ui.is_pause_open():
 			pause_ui.close_pause()
+			_sync_ferman_pause_state()
 		else:
 			_open_pause_menu()
 		get_viewport().set_input_as_handled()
@@ -697,12 +734,14 @@ func _physics_process(delta: float) -> void:
 	if net.mode == NetSession.MODE_HOST:
 		lan_discovery.tick_advertise(delta, net.room, net.active_port)
 
+	_sync_ferman_pause_state()
 	var solo_paused := (not net.is_networked()) and (pause_ui.is_pause_open() or settings_ui.is_open())
-	if solo_paused:
-		return
-
 	var ui_blocking := menu_ui.is_open() or loadout_panel.is_open() or pause_ui.is_pause_open() or settings_ui.is_open()
 	var me: Fighter = world.fighters.get(local_id) if world != null else null
+	if (solo_paused or ui_blocking) and touch_controls != null and touch_controls.enabled:
+		touch_controls.sample(world, me)
+	if solo_paused:
+		return
 	var frame := InputFrame.empty()
 	if not ui_blocking and me != null:
 		if touch_controls != null and touch_controls.enabled and touch_controls.is_active_input():
@@ -791,6 +830,7 @@ func _process(delta: float) -> void:
 	if dedicated_mode or world == null:
 		return
 	_sync_swap_ui()
+	_sync_ferman_pause_state()
 	var solo_paused := (not net.is_networked()) and (pause_ui.is_pause_open() or settings_ui.is_open())
 	if solo_paused:
 		return
@@ -902,8 +942,16 @@ func _start_web_create_room(pname: String, room_name: String, map_idx: int, mode
 	menu_ui.set_status("Oda sunucusu başlatılıyor...")
 
 
+func _cancel_web_create() -> void:
+	if _web_create_http != null and _web_create_in_flight:
+		_web_create_http.cancel_request()
+	_web_create_in_flight = false
+
+
 func _on_web_create_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_web_create_in_flight = false
+	if menu_ui == null or not menu_ui.is_open() or net.is_networked():
+		return
 	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
 	var data: Dictionary = parsed if parsed is Dictionary else {}
 	if result != HTTPRequest.RESULT_SUCCESS:
