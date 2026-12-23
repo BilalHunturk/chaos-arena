@@ -870,8 +870,7 @@ func _check_web_health() -> void:
 		menu_ui.set_web_can_create(false)
 		return
 	if _web_health_http == null:
-		_web_health_http = HTTPRequest.new()
-		_web_health_http.timeout = 3.0
+		_web_health_http = RoomBrowser.make_http(3.0)
 		add_child(_web_health_http)
 		_web_health_http.request_completed.connect(_on_web_health_completed)
 	var err := _web_health_http.request(origin + "/api/health")
@@ -883,13 +882,10 @@ func _check_web_health() -> void:
 
 func _on_web_health_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	_web_health_in_flight = false
-	var can_create := false
-	if result == HTTPRequest.RESULT_SUCCESS and response_code == 200:
-		var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
-		if parsed is Dictionary:
-			can_create = bool(parsed.get("can_create", false))
+	if result != HTTPRequest.RESULT_SUCCESS:
+		push_warning("Sunucu durumu alınamadı (HTTPRequest sonucu %d)" % result)
 	if menu_ui != null:
-		menu_ui.set_web_can_create(can_create)
+		menu_ui.set_web_can_create(RoomBrowser.can_create_from_health(result, response_code, body))
 
 
 func _start_web_create_room(pname: String, room_name: String, map_idx: int, mode_idx: int, is_private: bool) -> void:
@@ -903,8 +899,7 @@ func _start_web_create_room(pname: String, room_name: String, map_idx: int, mode
 		menu_ui.set_status("Sunucu adresi belirlenemedi.", true)
 		return
 	if _web_create_http == null:
-		_web_create_http = HTTPRequest.new()
-		_web_create_http.timeout = 12.0
+		_web_create_http = RoomBrowser.make_http(12.0)
 		add_child(_web_create_http)
 		_web_create_http.request_completed.connect(_on_web_create_completed)
 	_web_create_pending_name = pname

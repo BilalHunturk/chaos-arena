@@ -91,6 +91,26 @@ func test_room_browser_merge_filters_private_rooms():
 	assert_eq(merged[0].code, "PUB1")
 
 
+func test_api_http_requests_do_not_decompress_gzip_again():
+	# Web'de gzip'i tarayıcı açar; Godot başlığı görüp ikinci kez açarsa istek düşer.
+	var http := RoomBrowser.make_http(3.0)
+	assert_eq(http.accept_gzip, false, "gzip ikinci kez açılmaz")
+	assert_near(http.timeout, 3.0)
+	http.free()
+
+
+func test_room_creation_is_blocked_only_when_server_says_so():
+	var ok := HTTPRequest.RESULT_SUCCESS
+	var yes := '{"ok":true,"can_create":true}'.to_utf8_buffer()
+	var no := '{"ok":true,"can_create":false}'.to_utf8_buffer()
+	assert_true(RoomBrowser.can_create_from_health(ok, 200, yes), "sunucu izin veriyor")
+	assert_true(not RoomBrowser.can_create_from_health(ok, 200, no), "sunucu kapalı diyor")
+	assert_true(not RoomBrowser.can_create_from_health(ok, 404, PackedByteArray()), "oda API'si olmayan statik barındırma")
+	# Açılıştaki takılma isteği zaman aşımına uğratabilir; bu "kapalı" demek değildir.
+	assert_true(RoomBrowser.can_create_from_health(HTTPRequest.RESULT_TIMEOUT, 0, PackedByteArray()), "zaman aşımı engellemez")
+	assert_true(RoomBrowser.can_create_from_health(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedByteArray()), "bağlantı hatası engellemez")
+
+
 func test_room_browser_emits_signal_and_resolves_codes():
 	var browser := RoomBrowser.new()
 	var emitted: Array = []

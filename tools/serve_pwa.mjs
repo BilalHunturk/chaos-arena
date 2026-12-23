@@ -409,7 +409,8 @@ function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, {
     ...API_CORS_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-cache, no-store',
+    // no-transform: Cloudflare gzip'lerse eski web istemcileri yanıtı açamıyor.
+    'Cache-Control': 'no-cache, no-store, no-transform',
   });
   res.end(body);
 }

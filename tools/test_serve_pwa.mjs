@@ -266,6 +266,10 @@ async function runTests() {
       assert.equal(res.status, 200);
       assert.equal(res.headers['access-control-allow-origin'], '*');
       assert.ok((res.headers['cache-control'] || '').includes('no-cache'));
+      assert.ok(
+        (res.headers['cache-control'] || '').includes('no-transform'),
+        'Proxies (Cloudflare) must not gzip API responses; Godot web double-decompresses them',
+      );
       assert.deepEqual(res.json, {
         ok: true,
         can_create: true,

@@ -228,11 +228,32 @@ func _init_default_origins() -> void:
 		_ws_origin = DEFAULT_DESKTOP_WS_ORIGIN
 
 
+## Oda API'si için HTTPRequest. Web'de gzip gövdeyi tarayıcı açar ama
+## Content-Encoding başlığı kalır; accept_gzip açıkken Godot ikinci kez açmaya
+## çalışır ve istek düşer (Cloudflare tüneli yanıtları gzip'ler).
+static func make_http(timeout_sec: float) -> HTTPRequest:
+	var http := HTTPRequest.new()
+	http.accept_gzip = false
+	http.timeout = timeout_sec
+	return http
+
+
+## Oda açma yalnızca sunucu açıkça izin vermediğinde kapanır. Yanıt hiç gelmediyse
+## (ör. açılış takılması yüzünden zaman aşımı) denemeye izin ver; oluşturma isteği
+## gerçek hatayı zaten kendisi gösterir.
+static func can_create_from_health(result: int, response_code: int, body: PackedByteArray) -> bool:
+	if result != HTTPRequest.RESULT_SUCCESS:
+		return true
+	if response_code != 200:
+		return false
+	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
+	return parsed is Dictionary and bool(parsed.get("can_create", false))
+
+
 func _ensure_http() -> void:
 	if _http != null:
 		return
-	_http = HTTPRequest.new()
-	_http.timeout = 2.0
+	_http = make_http(2.0)
 	add_child(_http)
 	_http.request_completed.connect(_on_http_completed)
 
